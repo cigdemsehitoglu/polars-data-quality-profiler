@@ -1,0 +1,2 @@
+# Keep synthetic fixtures consistent across operating systems.
+data/synthetic/*.csv text eol=lf
