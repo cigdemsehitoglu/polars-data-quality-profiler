@@ -1,6 +1,6 @@
 # Profiling Test Ownership
 
-`test_loader.py` is implemented. The other modules are placeholders until their implementation is merged; Aditya owns them.
+All modules except `test_benchmark.py` are implemented. That one is a placeholder until the benchmark is merged. Aditya owns these tests.
 
 Tests that need a raw UCI file are skipped when it has not been downloaded.
 
