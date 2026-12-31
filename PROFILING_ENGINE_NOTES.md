@@ -1,6 +1,6 @@
 # Profiling Engine Notes
 
-> **Contribution status:** the loader and the three profilers are implemented. The benchmark is still marked `NotImplementedError` and follows in the next pull request.
+> **Contribution status:** the loader, the three profilers and the benchmark are implemented.
 
 The profiling engine describes the source and observed values. It must not decide whether a value is acceptable, and it must never silently change source values. Quality policy belongs to the quality-validation layer.
 
@@ -200,9 +200,11 @@ Blank text and impossible dates have no code of their own; judging them is left 
 
 ## Performance and limitations
 
+Measured results are in [`benchmarks/BENCHMARK_RESULTS_TEMPLATE.md`](benchmarks/BENCHMARK_RESULTS_TEMPLATE.md). `benchmark_dataset` needs `psutil`, which the `dev` extra installs.
+
 - **Lazy frames are executed by the profilers, and each one reads the source again.** `profile_schema` needs a query for the row count; Parquet can answer it from metadata, but CSV has to be read. When running all three on a file that fits in memory, load it eagerly.
 - **Unique counts, top values and the type analysis are the expensive steps.** They keep each column's distinct values in memory, so columns with many long distinct texts cost the most.
 - Excel files are always read fully into memory.
 - **Tables with hundreds of numeric columns are slow with Polars 2.2.** `profile_statistics` took about 4 seconds for 200 columns, against about 0.1 seconds with Polars 1.24.
 
-Benchmark results belong in [`benchmarks/BENCHMARK_RESULTS_TEMPLATE.md`](benchmarks/BENCHMARK_RESULTS_TEMPLATE.md). No values should be entered until measured. Profiling test ownership and required cases are in [`docs/ADITYA_CONTRIBUTION_GUIDE.md`](docs/ADITYA_CONTRIBUTION_GUIDE.md).
+Profiling test ownership and required cases are in [`docs/ADITYA_CONTRIBUTION_GUIDE.md`](docs/ADITYA_CONTRIBUTION_GUIDE.md).

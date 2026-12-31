@@ -1,7 +1,6 @@
 """Polars-based data profiling and data-quality reporting toolkit.
 
-The loader, profilers, quality-validation and reporting modules are available.
-``benchmark_dataset`` will be exposed here when it is merged.
+Loads and describes tabular data, checks its quality and reports the results.
 """
 
 __version__ = "0.1.0"
@@ -14,6 +13,7 @@ from .io.loader import (
     describe_source,
     load_dataset,
 )
+from .profiling.benchmark import benchmark_dataset
 from .profiling.schema_profiler import profile_schema
 from .profiling.statistics_profiler import profile_statistics
 from .profiling.type_analyzer import analyze_types
@@ -27,6 +27,7 @@ __all__ = [
     "ReaderOptionError",
     "UnsupportedFormatError",
     "analyze_types",
+    "benchmark_dataset",
     "describe_source",
     "load_dataset",
     "profile_schema",
