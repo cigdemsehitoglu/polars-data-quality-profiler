@@ -26,6 +26,8 @@ The quality layer decides whether observed data violates explicitly configured r
 - Require explicit per-column date formats.
 - Distinguish unparsable values from missing/blank values; missing values are handled by the missing-value check.
 - Optionally check inclusive minimum and maximum date bounds.
+- When the column contains timezone-aware datetimes, a bound without a timezone is interpreted in the column's timezone. Explicit timezone-aware bounds are compared as absolute instants.
+- Reject mixed timezone-aware/naive values when bounds are applied, and reject timezone-aware bounds for timezone-naive values with a clear `ValueError`; never silently assume UTC.
 - Preserve original source text; parsing must not overwrite raw columns.
 
 ## 4. Business rules — `quality/business_rules.py`
