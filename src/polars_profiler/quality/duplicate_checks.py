@@ -6,6 +6,7 @@ from typing import Any
 
 import polars as pl
 
+from .._common import json_safe
 from ._frame import as_dataframe, require_columns, status_for, validate_severity
 
 
@@ -19,9 +20,9 @@ def check_duplicates(
 ) -> dict[str, Any]:
     """Count rows participating in duplicate groups.
 
-    ``subset=None`` uses the full row. A subset uses only explicitly chosen
-    identity columns. ``count`` includes every row in a duplicate group;
-    ``extra_duplicate_count`` counts rows beyond the first occurrence.
+    subset=None uses the full row. A subset uses only explicitly chosen
+    identity columns. count includes every row in a duplicate group;
+    extra_duplicate_count counts rows beyond the first occurrence.
     """
     df = as_dataframe(frame)
     severity = validate_severity(severity)
@@ -58,5 +59,6 @@ def check_duplicates(
         "message": f"Found {duplicate_row_count} row(s) participating in duplicate groups using {selected if selected is not None else 'all columns'}.",
     }
     if include_examples and duplicate_row_count and max_examples:
-        result["examples"] = df.filter(duplicate_mask).head(max_examples).to_dicts()
+        raw_examples = df.filter(duplicate_mask).head(max_examples).to_dicts()
+        result["examples"] = json_safe(raw_examples)
     return result
