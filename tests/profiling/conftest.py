@@ -22,6 +22,14 @@ def assert_json_safe(result):
     assert json.loads(json.dumps(result, allow_nan=False)) == result
 
 
+def by_name(result):
+    return {column["name"]: column for column in result["columns"]}
+
+
+def codes(entry):
+    return {observation["code"]: observation for observation in entry["observations"]}
+
+
 @pytest.fixture
 def write_xlsx(tmp_path):
     """Return a function that writes {sheet name: rows} to a minimal Excel file."""
