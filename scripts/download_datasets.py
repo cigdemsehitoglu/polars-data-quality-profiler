@@ -2,8 +2,11 @@
 """Restore UCI source files from official archives with checksum verification.
 
 The manifest is authoritative. Each selected member is extracted into a
- temporary file, validated by expected byte size and SHA-256, then atomically
+temporary file, validated by expected byte size and SHA-256, then atomically
 moved into place. Existing files are never overwritten unless --force is set.
+
+For nested ZIP archives, use a forward-slash member path such as
+"bank.zip/bank-full.csv". Each archive level is resolved by member basename.
 """
 from __future__ import annotations
 
@@ -15,6 +18,7 @@ import tempfile
 import urllib.request
 import zipfile
 from collections import defaultdict
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +58,43 @@ def find_archive_member(archive: zipfile.ZipFile, expected_name: str) -> str:
             f"Expected exactly one archive member named {expected_name!r}; found {matches}"
         )
     return matches[0]
+
+
+def extract_archive_member(
+    archive: zipfile.ZipFile, expected_path: str, destination: Path
+) -> None:
+    """Extract a manifest member, supporting slash-separated nested ZIP paths.
+
+    A simple name (for example, "adult.data") is read from the outer archive.
+    A nested name (for example, "bank.zip/bank-full.csv") opens each ZIP member
+    and streams only the final target file to destination.
+    """
+    member_path = PurePosixPath(expected_path)
+    parts = member_path.parts
+    if (
+        not parts
+        or member_path.is_absolute()
+        or any(part in {"", ".", ".."} for part in parts)
+    ):
+        raise ValueError(f"Unsafe archive member path in manifest: {expected_path!r}")
+
+    def copy_from(current: zipfile.ZipFile, remaining: tuple[str, ...]) -> None:
+        member = find_archive_member(current, remaining[0])
+        if len(remaining) == 1:
+            with current.open(member) as source, destination.open("wb") as output:
+                shutil.copyfileobj(source, output, length=1024 * 1024)
+            return
+
+        nested_bytes = current.read(member)
+        try:
+            with zipfile.ZipFile(BytesIO(nested_bytes)) as nested_archive:
+                copy_from(nested_archive, remaining[1:])
+        except zipfile.BadZipFile as error:
+            raise zipfile.BadZipFile(
+                f"Manifest expects {remaining[0]!r} to contain a nested ZIP archive"
+            ) from error
+
+    copy_from(archive, parts)
 
 
 def restore_dataset(rows: list[dict[str, str]], *, force: bool, dry_run: bool) -> tuple[int, int]:
@@ -97,10 +138,8 @@ def restore_dataset(rows: list[dict[str, str]], *, force: bool, dry_run: bool) -
             download_archive(url, archive_path)
             with zipfile.ZipFile(archive_path) as archive:
                 for row, target, expected_size, expected_hash in pending:
-                    member = find_archive_member(archive, row["archive_member"])
-                    temp_file = temp_root / f"extract-{index}-{Path(member).name}"
-                    with archive.open(member) as source, temp_file.open("wb") as output:
-                        shutil.copyfileobj(source, output, length=1024 * 1024)
+                    temp_file = temp_root / f"extract-{index}-{Path(row['relative_path']).name}"
+                    extract_archive_member(archive, row["archive_member"], temp_file)
                     actual_size = temp_file.stat().st_size
                     actual_hash = sha256(temp_file)
                     if actual_size != expected_size or actual_hash != expected_hash:
@@ -139,7 +178,7 @@ def main() -> int:
     restored, skipped = restore_dataset(rows, force=args.force, dry_run=args.dry_run)
     print(f"Finished. Restored/planned: {restored}; already verified: {skipped}.")
     if not args.dry_run:
-        print("Run `python scripts/verify_package.py` to verify the complete package manifest.")
+        print("Run 'python scripts/verify_package.py' to verify the complete package manifest.")
     return 0
 
 
