@@ -8,13 +8,13 @@ The project code in this repository is distributed under the MIT License in the 
 
 The three UCI datasets are not relicensed under MIT. Their official UCI dataset pages identify them as Creative Commons Attribution 4.0 International (CC BY 4.0).
 
-| Dataset | UCI ID | License | Required attribution |
-|---|---:|---|---|
-| Online Retail II | 502 | CC BY 4.0 | Chen (2012), DOI 10.24432/C5CG6D |
-| Bank Marketing | 222 | CC BY 4.0 | Moro, Rita & Cortez (2014), DOI 10.24432/C5K306 |
-| Adult | 2 | CC BY 4.0 | Becker & Kohavi (1996), DOI 10.24432/C5XW20 |
+The following citations must be retained when redistributing the raw datasets or publishing documentation or reports that contain material derived from them.
 
-Keep the source citations in [`SOURCE_ATTRIBUTION.md`](SOURCE_ATTRIBUTION.md) when sharing the package or publishing dataset-derived material. Review the UCI dataset pages and CC BY 4.0 terms before redistribution outside this project's current use.
+1. Chen, D. (2012). *Online Retail II* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5CG6D. Official page: https://archive.ics.uci.edu/dataset/502/online%2Bretail%2Bii
+2. Moro, S., Rita, P., & Cortez, P. (2014). *Bank Marketing* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306. Official page: https://archive.ics.uci.edu/dataset/222/bank%2Bmarketing
+3. Becker, B. & Kohavi, R. (1996). *Adult* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5XW20. Official page: https://archive.ics.uci.edu/dataset/2/adult
+
+Review the UCI dataset pages and CC BY 4.0 terms before redistribution outside this project's current use.
 
 ## Project-created synthetic fixtures
 

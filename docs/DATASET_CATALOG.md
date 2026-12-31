@@ -1,6 +1,6 @@
 # Dataset Catalog
 
-All three real datasets were sourced from their official UCI Machine Learning Repository pages and are included under `data/raw/`. Five intentionally imperfect synthetic CSVs are included under `data/synthetic/`.
+All three real datasets were sourced from their official UCI Machine Learning Repository pages and are restored to `data/raw/` as described in [`data/README.md`](../data/README.md); they are not part of the repository. Five intentionally imperfect synthetic CSVs are included under `data/synthetic/`.
 
 ## Real datasets
 
