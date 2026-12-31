@@ -1,1 +1,1 @@
-"""Profiling modules contributed by Aditya; implementations are pending PR."""
+"""Schema, statistics, type, and performance profiling modules."""
