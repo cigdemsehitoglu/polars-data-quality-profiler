@@ -45,6 +45,19 @@ def _parse_bound(value: Any) -> datetime | None:
     raise TypeError("Date range bounds must be strings, date, datetime, or None")
 
 
+def _is_timezone_aware(value: datetime) -> bool:
+    return value.tzinfo is not None and value.utcoffset() is not None
+
+
+def _apply_column_timezone(
+    bound: datetime | None, column_timezone: Any
+) -> datetime | None:
+    """Interpret a naive bound in the timezone used by an aware date column."""
+    if bound is None or _is_timezone_aware(bound):
+        return bound
+    return bound.replace(tzinfo=column_timezone)
+
+
 def check_date_values(
     frame: pl.DataFrame | pl.LazyFrame,
     *,
@@ -57,6 +70,12 @@ def check_date_values(
 
     Null, empty, and whitespace-only values are ignored here and should be
     handled by the missing-value check. Original values are not overwritten.
+
+    When a column contains timezone-aware datetimes, a range bound without a
+    timezone is interpreted in that column's timezone. A timezone-aware bound
+    is compared as an absolute instant. Mixed aware/naive values, or an aware
+    bound for a naive column, raise a clear ValueError rather than failing with
+    Python's offset-naive/offset-aware TypeError.
     """
     df = as_dataframe(frame)
     severity = validate_severity(severity)
@@ -71,15 +90,46 @@ def check_date_values(
             raise ValueError(f"At least one date format is required for {column!r}")
         minimum = _parse_bound(min_dates.get(column))
         maximum = _parse_bound(max_dates.get(column))
+        values = df.get_column(column).to_list()
+        parsed_values = [_parse_date(value, formats) for value in values]
+
+        has_bounds = minimum is not None or maximum is not None
+        if has_bounds:
+            aware_values = [
+                parsed for parsed in parsed_values
+                if parsed is not None and _is_timezone_aware(parsed)
+            ]
+            naive_values = [
+                parsed for parsed in parsed_values
+                if parsed is not None and not _is_timezone_aware(parsed)
+            ]
+            if aware_values and naive_values:
+                raise ValueError(
+                    f"Column {column!r} mixes timezone-aware and timezone-naive date values; "
+                    "use one timezone convention before applying date bounds."
+                )
+            if aware_values:
+                column_timezone = aware_values[0].tzinfo
+                minimum = _apply_column_timezone(minimum, column_timezone)
+                maximum = _apply_column_timezone(maximum, column_timezone)
+            elif (
+                (minimum is not None and _is_timezone_aware(minimum))
+                or (maximum is not None and _is_timezone_aware(maximum))
+            ):
+                raise ValueError(
+                    f"Timezone-aware date bounds for column {column!r} cannot be compared "
+                    "with timezone-naive date values. Supply timezone-naive bounds or "
+                    "timezone-aware column values."
+                )
+
         if minimum is not None and maximum is not None and minimum > maximum:
             raise ValueError(f"min_dates[{column!r}] cannot be later than max_dates[{column!r}]")
 
         missing_count = invalid_count = out_of_range_count = 0
-        for value in df.get_column(column).to_list():
+        for value, parsed in zip(values, parsed_values):
             if value is None or (isinstance(value, str) and value.strip() == ""):
                 missing_count += 1
                 continue
-            parsed = _parse_date(value, formats)
             if parsed is None:
                 invalid_count += 1
                 continue
