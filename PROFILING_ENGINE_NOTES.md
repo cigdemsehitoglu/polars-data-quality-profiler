@@ -62,7 +62,7 @@ Options are passed to the matching Polars reader. Unknown options raise an error
 |---|---|---|---|
 | CSV | `pl.read_csv` | `pl.scan_csv` | The comma is only the default; set `separator` for anything else |
 | Parquet | `pl.read_parquet` | `pl.scan_parquet` | |
-| XLSX | `pl.read_excel` | raises | Polars has no lazy Excel reader. Needs `fastexcel`, which the `excel` extra installs |
+| XLSX | `pl.read_excel` | raises | Polars has no lazy Excel reader. Needs `fastexcel`, which the `excel` extra installs. Older Polars versions, including 1.24, also need `pyarrow`; the extra covers it |
 
 The format comes from the file extension. Files without a known one, such as `adult.data`, need `file_format="csv"`; the loader does not guess.
 

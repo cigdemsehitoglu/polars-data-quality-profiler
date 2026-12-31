@@ -24,11 +24,11 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "psutil>=5.9",
-    "fastexcel>=0.11"
+    "fastexcel[pyarrow]>=0.11"
 ]
 
 excel = [
-    "fastexcel>=0.11"
+    "fastexcel[pyarrow]>=0.11"
 ]
 
 [tool.setuptools]
