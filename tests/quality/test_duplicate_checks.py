@@ -13,6 +13,7 @@ def test_exact_duplicate_rows_are_counted():
     assert result["count"] == 2
     assert result["details"]["extra_duplicate_count"] == 1
     assert result["status"] == "warning"
+    assert "examples" not in result
 
 
 def test_duplicate_key_subset_is_explicit():
@@ -37,7 +38,7 @@ def test_duplicate_examples_are_json_safe_with_nan_time_and_duration(tmp_path):
         frame,
         subset=["order_id"],
         include_examples=True,
-        max_examples=2,
+        max_examples=1,
     )
     report_path = export_json_report(
         {"findings": [finding]},
@@ -46,7 +47,11 @@ def test_duplicate_examples_are_json_safe_with_nan_time_and_duration(tmp_path):
     report = json.loads(report_path.read_text(encoding="utf-8"))
     examples = report["findings"][0]["examples"]
 
-    assert examples[0]["price"] is None
-    assert examples[1]["price"] is None
-    assert examples[0]["created_at"] == "12:30:00"
-    assert examples[0]["elapsed"] == 30.0
+    assert examples == [
+        {
+            "order_id": 1001,
+            "price": None,
+            "created_at": "12:30:00",
+            "elapsed": 30.0,
+        }
+    ]
