@@ -1,10 +1,10 @@
 # Profiling Engine Notes
 
-> **Contribution status:** the design and interface decisions are agreed. The Python profiling implementation is pending Aditya's pull request; the current profiling source modules are intentionally marked `NotImplementedError`.
+> **Contribution status:** the loader (`load_dataset`, `describe_source`) is implemented. The profilers and the benchmark are still marked `NotImplementedError` and follow in the next two pull requests.
 
 The profiling engine describes the source and observed values. It must not decide whether a value is acceptable, and it must never silently change source values. Quality policy belongs to the quality-validation layer.
 
-## Quick start after Aditya's PR is merged
+## Quick start once the profilers are merged
 
 ```python
 from polars_profiler import (
@@ -26,7 +26,7 @@ profile = {
 }
 ```
 
-This is an integration target, not runnable until the profiling PR is implemented and merged.
+The two loader functions work now. The rest runs once the profilers are merged.
 
 ## Public API
 
@@ -56,26 +56,35 @@ Loader errors derive from `LoaderError` (`ValueError`): `UnsupportedFormatError`
 
 ## Reader behavior
 
-| Format | Eager reader | Lazy reader | Notes |
-|---|---|---|---|
-| CSV | `polars.read_csv` | `polars.scan_csv` | Comma is only the default; Bank uses `separator=";"` |
-| XLSX | `polars.read_excel` | Not supported | Lazy Excel raises a clear error; `fastexcel` is required |
-| Parquet | `polars.read_parquet` | `polars.scan_parquet` | Validate options for the selected mode |
+Options are passed to the matching Polars reader. Unknown options raise an error that lists the accepted ones. Eager and lazy readers accept slightly different options; for example, `columns` works only when eager.
 
-`file_format` explicitly accepts `csv`, `xlsx`, or `parquet`. If omitted, the loader may infer format from a known extension. Do not guess for extensionless files.
+| Format | Eager | Lazy | Notes |
+|---|---|---|---|
+| CSV | `pl.read_csv` | `pl.scan_csv` | The comma is only the default; set `separator` for anything else |
+| Parquet | `pl.read_parquet` | `pl.scan_parquet` | |
+| XLSX | `pl.read_excel` | raises | Polars has no lazy Excel reader. Needs `fastexcel`, which the `excel` extra installs |
+
+The format comes from the file extension. Files without a known one, such as `adult.data`, need `file_format="csv"`; the loader does not guess.
+
+Three defaults differ from Polars. All can be overridden.
+
+- **Excel types are inferred from every row** (`infer_schema_length=None`). By default, Polars looks at the first rows only. In Online Retail II it then reads `Invoice` as an integer and turns every cancelled invoice (`C...`) and three `A...` invoices per sheet into null: 10,209 values in the first sheet and 9,291 in the second, without an error.
+- **Empty Excel rows and columns are kept** (`drop_empty_rows=False`, `drop_empty_cols=False`).
+- **Paths are literal** (`glob=False`), so `part[1].csv` means that file.
+
+A lazy load reads only the header or metadata. Malformed rows further down raise a Polars error when a profiler runs, not a `LoaderError` at load time.
 
 ### Excel sheet behavior
 
-- `describe_source` returns `sheet_name` and `sheet_names`.
-- For an unselected multi-sheet workbook, `describe_source` may return `sheet_name: null` and list `sheet_names`.
-- `load_dataset` must raise in that ambiguous case rather than silently choosing the first sheet.
-- A workbook with one sheet may select it automatically.
+- `load_dataset` raises when a workbook has several sheets and none is chosen. A single sheet is selected automatically.
+- `describe_source` lists `sheet_names` in that case and leaves `sheet_name` null.
 - Keep the Online Retail II sheets separate; do not merge periods during loading.
 
-### Supplied dataset reader options
+### Options for the supplied datasets
 
 ```python
 import polars as pl
+
 from polars_profiler import load_dataset
 
 bank = load_dataset("data/raw/uci_bank_marketing/bank-full.csv", separator=";")
@@ -92,7 +101,14 @@ retail = load_dataset(
 )
 ```
 
-Supply `new_columns=[...]` for headerless Adult files when downstream rules depend on stable column names. Do not silently normalize source names.
+What to expect from them:
+
+- **The invoice column is called `Invoice`.** `InvoiceNo` is the name in UCI's documentation, not in the file. An override for a column that does not exist raises an error for Excel, but Polars ignores it for CSV.
+- **The `Invoice` override is a safeguard.** The full type scan already gives the same result; the override keeps it that way if the inference settings change.
+- **Adult has one extra row.** Both files end with a blank line, which loads as an all-null row: 32,562 and 16,282 rows instead of 32,561 and 16,281. The loader keeps it.
+- **Adult values start with a space.** The missing marker is `" ?"`, not `"?"`, and most numeric columns load as text. Checks need to trim before comparing.
+- **Headerless column names depend on the Polars version:** they start at `column_1` in Polars 1 and `column_0` in Polars 2. Pass `new_columns=[...]` if rules refer to columns by name.
+- **`Customer ID` in Online Retail II is null** in 107,927 rows of the first sheet and 135,080 of the second. These are real gaps in the source.
 
 ## Statistics output schema
 
