@@ -1,4 +1,7 @@
+from datetime import datetime, timezone
+
 import polars as pl
+import pytest
 
 from polars_profiler.quality.date_checks import check_date_values
 
@@ -20,3 +23,30 @@ def test_date_range_is_inclusive_and_configurable():
         max_dates={"event_date": "2026-02-01"},
     )[0]
     assert result["details"]["out_of_range_count"] == 1
+
+
+def test_naive_bounds_are_interpreted_in_timezone_aware_column_timezone():
+    frame = pl.DataFrame(
+        {"created_at": [datetime(2026, 1, 1, tzinfo=timezone.utc)]}
+    )
+
+    result = check_date_values(
+        frame,
+        date_columns={"created_at": "%Y-%m-%d"},
+        min_dates={"created_at": "2025-01-01"},
+    )[0]
+
+    assert result["status"] == "pass"
+    assert result["details"]["minimum"] == "2025-01-01T00:00:00+00:00"
+    assert result["details"]["out_of_range_count"] == 0
+
+
+def test_timezone_aware_bound_rejects_naive_column_values():
+    frame = pl.DataFrame({"created_at": [datetime(2026, 1, 1)]})
+
+    with pytest.raises(ValueError, match="Timezone-aware date bounds"):
+        check_date_values(
+            frame,
+            date_columns={"created_at": "%Y-%m-%d"},
+            min_dates={"created_at": datetime(2025, 1, 1, tzinfo=timezone.utc)},
+        )
