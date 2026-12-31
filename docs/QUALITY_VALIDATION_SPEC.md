@@ -76,4 +76,4 @@ export_json_report(result, "reports/missing_values.json")
 export_html_report(result, "reports/missing_values.html")
 ```
 
-The profiler output can be passed through `profile=` once Aditya's profiling PR is implemented and reviewed.
+The profiler output can be passed through `profile=`; the [README](../README.md#quick-start) has a complete example.
