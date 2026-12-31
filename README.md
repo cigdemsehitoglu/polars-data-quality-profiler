@@ -16,6 +16,42 @@ Profiling only describes the data. Whether a value is acceptable is decided by t
 
 Databases, APIs, machine learning, dashboards, orchestration systems, and hosted services are out of scope for v1.
 
+## Architecture and workflow
+
+The architecture separates observation from policy: the profiler describes the data, while configured quality rules decide whether findings are acceptable.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    A[CSV / Excel / Parquet] --> B[Dataset loader]
+    B --> C[Polars DataFrame or LazyFrame]
+    C --> D[Profiling engine]
+    C --> E[Quality validation engine]
+    D -->|optional profile| E
+    D --> F[Result envelope]
+    E --> F
+    F --> G[JSON report]
+    F --> H[HTML report]
+```
+
+### Contribution workflow
+
+```mermaid
+flowchart TD
+    I[GitHub Issue] --> B[Create feature branch]
+    B --> C[Commit a focused change]
+    C --> P[Open pull request against main]
+    P --> R[Peer review]
+    P --> T[Automated tests: Polars 1.24 and latest]
+    P -. Review notes, walkthroughs, temporary reports .-> A[Pull Request Artifacts]
+    R --> M[Approval and checks pass]
+    T --> M
+    M --> X[Merge to main]
+```
+
+Track work in GitHub Issues. Keep temporary review evidence attached to the relevant pull request; keep permanent, user-facing documentation in the repository.
+
 ## Installation
 
 Python 3.10+ and Polars 1.24+ are required. From the repository root:
