@@ -1,10 +1,10 @@
 # Profiling Engine Notes
 
-> **Contribution status:** the loader (`load_dataset`, `describe_source`) is implemented. The profilers and the benchmark are still marked `NotImplementedError` and follow in the next two pull requests.
+> **Contribution status:** the loader and the three profilers are implemented. The benchmark is still marked `NotImplementedError` and follows in the next pull request.
 
 The profiling engine describes the source and observed values. It must not decide whether a value is acceptable, and it must never silently change source values. Quality policy belongs to the quality-validation layer.
 
-## Quick start once the profilers are merged
+## Quick start
 
 ```python
 from polars_profiler import (
@@ -25,8 +25,6 @@ profile = {
     "types": analyze_types(frame),
 }
 ```
-
-The two loader functions work now. The rest runs once the profilers are merged.
 
 ## Public API
 
@@ -105,60 +103,94 @@ What to expect from them:
 
 - **The invoice column is called `Invoice`.** `InvoiceNo` is the name in UCI's documentation, not in the file. An override for a column that does not exist raises an error for Excel, but Polars ignores it for CSV.
 - **The `Invoice` override is a safeguard.** The full type scan already gives the same result; the override keeps it that way if the inference settings change.
-- **Adult has one extra row.** Both files end with a blank line, which loads as an all-null row: 32,562 and 16,282 rows instead of 32,561 and 16,281. The loader keeps it.
+- **Adult has one extra row.** Both files end with a blank line, which loads as an all-null row: 32,562 and 16,282 rows instead of 32,561 and 16,281. The loader keeps it, and `analyze_types` reports it as `all_null_rows`.
 - **Adult values start with a space.** The missing marker is `" ?"`, not `"?"`, and most numeric columns load as text. Checks need to trim before comparing.
 - **Headerless column names depend on the Polars version:** they start at `column_1` in Polars 1 and `column_0` in Polars 2. Pass `new_columns=[...]` if rules refer to columns by name.
 - **`Customer ID` in Online Retail II is null** in 107,927 rows of the first sheet and 135,080 of the second. These are real gaps in the source.
 
-## Statistics output schema
+## Profiling output schema
 
-The full illustrative example is `sample_profile_output.json`. The combined envelope keys are `source`, `schema`, `statistics`, and `types`.
+[`sample_profile_output.json`](sample_profile_output.json) shows the complete output of all four functions for `synthetic_mixed_types.csv`.
 
-```json
-{
-  "dataset": {"row_count": 100, "column_count": 3},
-  "settings": {"quantiles": [0.25, 0.5, 0.75], "top_n": 10},
-  "columns": [
-    {
-      "name": "customer_id",
-      "dtype": "Int64",
-      "category": "numeric",
-      "null_count": 5,
-      "null_percentage": 5.0,
-      "non_null_count": 95,
-      "unique_count": 90,
-      "statistics": {}
-    }
-  ]
-}
-```
+### `describe_source`
 
-### Category-specific `statistics` keys
+`sheet_name` and `sheet_names` are null for CSV and Parquet. When a workbook has several sheets and none was chosen, `sheet_name` is null and `sheet_names` lists the options.
 
-| `category` | Expected statistics |
+### `profile_schema`
+
+`category` is one of `numeric`, `text`, `boolean`, `temporal`, `nested`, `null` or `other`.
+
+### `profile_statistics`
+
+`settings` records the `quantiles` and `top_n` that were used. Each column has `name`, `dtype`, `category`, `null_count`, `null_percentage`, `non_null_count`, `unique_count` and `statistics`, as agreed in [`IMPLEMENTATION_CONTRACT.md`](docs/IMPLEMENTATION_CONTRACT.md).
+
+The keys in `statistics` depend on the column's `category`:
+
+| `category` | Keys in `statistics` |
 |---|---|
-| `numeric` | `finite_count`, `nan_count`, `infinite_count`, `min`, `max`, `mean`, `median`, `std`, `quantiles` |
+| `numeric` | `nan_count`, `infinite_count`, `min`, `max`, `mean`, `median`, `std`, `quantiles` |
 | `temporal` | `min`, `max` |
-| `text` | `top_values`, `is_truncated`, `empty_count`, `whitespace_only_count`, `min_length`, `max_length` |
-| `boolean` | `top_values`, `is_truncated` |
-| `nested`, `null`, `other` | `{}` unless another field is agreed |
+| `text`, `boolean` | `top_values`, `is_truncated` |
+| `nested`, `null`, `other` | none (`{}`) |
 
-- Numeric summaries cover finite values. NaN and infinity are counted separately; NaN is not a Polars null.
-- `std` is sample standard deviation; quantiles use linear interpolation.
-- Top values are sorted by count, then by value. `top_n` is configurable and bounded to 1–1000.
-- Text summaries distinguish null, empty, and whitespace-only values.
-- Dates are rendered as ISO 8601 strings; durations are rendered in seconds.
-- Convert values to JSON-safe forms; `json.dumps(result, allow_nan=False)` must succeed.
+- Percentages run from 0 to 100. They are null when there is nothing to divide by.
+- `null_percentage` is a share of all rows. A top value's `percentage` is a share of the non-null values.
+- `unique_count` ignores nulls.
+- Numeric summaries cover finite values. NaN and infinity are counted in `nan_count` and `infinite_count`, and NaN is not a null.
+- `std` is the sample standard deviation. Quantiles interpolate linearly.
+- Top values are sorted by count, then by value. `is_truncated` says whether there are more. `top_n` can be 1 to 1000.
+- Blank text is not a null. `value_patterns` in `analyze_types` counts it.
+- Dates become ISO 8601 strings, and durations become seconds. Dates outside the years 1 to 9999 are written the way Polars prints them, such as `+20226-01-05`. Statistics of decimal columns are computed as floats.
+
+### `analyze_types`
+
+The top-level `observations` are about the file as a whole. `values_analyzed` is the number of non-null values that were looked at; with `sample_size`, that covers only the sample, while `dataset` always describes the whole file.
+
+Examples and top values are raw source values. Escape them before writing them to HTML.
 
 ## Type-analysis methodology
 
-The supplied design proposes a full scan by default and a repeatable, evenly spaced sample when `sample_size` is set. The result records scan mode, sample size, and rows analyzed. Sampling can miss rare values, so sample-based counts must be labelled as sample observations.
+**Full scan or sample.** Every row is analysed by default. `sample_size=n` uses at most `n` evenly spaced rows. That is repeatable and covers the whole file, but rare values can be missed, and counts then describe the sample. `scan` records the mode and row counts.
 
-Proposed value patterns include blank, integer, decimal, boolean, ISO date, other date, and text. Observations may include `numeric_stored_as_text`, `boolean_stored_as_text`, `date_stored_as_text`, mixed numeric/text values, mixed boolean/date formats, impossible ISO dates, leading zeros, surrounding whitespace, blank strings, placeholder tokens, whole-number floats, all-null columns/rows, possible wrong delimiters, and possible missing headers.
+**Method.** Each distinct text value is trimmed for matching and put into one pattern: blank, integer, decimal, boolean, ISO date, other date or text. The mix of patterns gives the column's `apparent_type` and its observations.
 
-These observations are evidence, not quality verdicts. Known false positives include legitimate codes containing letters and digits (such as `StockCode`) and literal categories such as `unknown` in Bank Marketing. Values already lost during loading cannot be recovered by the type analyzer.
+| Column | Possible `apparent_type` |
+|---|---|
+| Text | `integer`, `decimal`, `boolean`, `date`, `mixed`, `text`, or `blank` when there is nothing but blank strings or no rows |
+| Any type, all values null | `null` |
+| Everything else | The same as `category` |
 
-Examples and top values are raw source values. Escape them before writing them to HTML; do not modify JSON/profile values for presentation.
+A real integer column therefore says `numeric`, while integers stored as text say `integer`.
+
+Blank text and impossible dates have no code of their own; judging them is left to the quality checks. Blank text is counted in `value_patterns`, and `2026-13-01` counts as a date because of its shape. A missing-value marker such as `?` counts as text, so a column of numbers that contains one is `mixed`.
+
+| Code | Reported when |
+|---|---|
+| `numeric_stored_as_text`, `boolean_stored_as_text`, `date_stored_as_text` | Every non-blank value fits that type, but the column is text |
+| `mixed_numeric_and_text`, `mixed_date_and_text` | Some values fit and others do not. The count and examples show the smaller group. A column that mixes numbers and dates reports both |
+| `mixed_boolean_representations` | Several styles are used, such as `true` and `yes` |
+| `mixed_date_formats` | ISO dates appear next to another format |
+| `leading_zeros` | Numeric-looking values that a cast would change, such as `007` |
+| `surrounding_whitespace` | Whitespace around values |
+| `placeholder_tokens` | Common missing-value markers: `?`, `-`, `--`, `n/a`, `na`, `nan`, `null`, `none`, `unknown` and `missing`, ignoring case and surrounding whitespace. They stay as they are |
+| `whole_number_floats` | A float column that holds only whole numbers |
+| `all_null_rows` (file) | Rows that are null in every column |
+| `possible_wrong_delimiter` (file) | A single column whose name and values contain another delimiter |
+| `possible_missing_header` (file) | Column names that are numbers |
+
+**Known false positives**
+
+- Codes that legitimately mix digits and letters, such as `StockCode` in Online Retail II, are reported as mixed.
+- `unknown` in Bank Marketing is a real category, but it is reported as a placeholder.
+- Version-like text such as `1.2.2026` looks like a date.
+- Column names that are years look like a missing header.
+
+**Known false negatives**
+
+- Numbers with thousands separators, currency symbols or decimal commas count as text.
+- Dates with month names count as text.
+- Values that were already lost on load, for example through `ignore_errors=True`, cannot be seen.
+- Rows with too few fields are padded with nulls by the Polars CSV reader and are not reported separately.
 
 ## Source-specific behavior to preserve
 
@@ -166,8 +198,11 @@ Examples and top values are raw source values. Escape them before writing them t
 - **Bank Marketing:** delimiter is `;`; literal `unknown` is a category, and `pdays=-1` is a sentinel.
 - **Adult:** `adult.data` has no header; `adult.test` starts with a control line and target labels include a trailing period; use `file_format="csv"`. Compare the `?` marker with optional temporary whitespace trimming. Preserve the all-null final row if produced by the agreed reader behavior.
 
-## Performance, tests, and limitations
+## Performance and limitations
 
-Lazy profiling may execute the source more than once. Schema row counts, unique counts, top values, and type analysis may require data scans. Excel is eager-only. Use synthetic fixtures for fast tests and run larger real datasets deliberately.
+- **Lazy frames are executed by the profilers, and each one reads the source again.** `profile_schema` needs a query for the row count; Parquet can answer it from metadata, but CSV has to be read. When running all three on a file that fits in memory, load it eagerly.
+- **Unique counts, top values and the type analysis are the expensive steps.** They keep each column's distinct values in memory, so columns with many long distinct texts cost the most.
+- Excel files are always read fully into memory.
+- **Tables with hundreds of numeric columns are slow with Polars 2.2.** `profile_statistics` took about 4 seconds for 200 columns, against about 0.1 seconds with Polars 1.24.
 
 Benchmark results belong in [`benchmarks/BENCHMARK_RESULTS_TEMPLATE.md`](benchmarks/BENCHMARK_RESULTS_TEMPLATE.md). No values should be entered until measured. Profiling test ownership and required cases are in [`docs/ADITYA_CONTRIBUTION_GUIDE.md`](docs/ADITYA_CONTRIBUTION_GUIDE.md).
