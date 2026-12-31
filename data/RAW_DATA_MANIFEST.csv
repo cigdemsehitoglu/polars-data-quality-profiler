@@ -1,0 +1,15 @@
+relative_path,file_size_bytes,sha256,kind,dataset_key,source_url,source_page,archive_member
+data/raw/uci_adult/Index,140,c53c35ce8a0eb10c12dd4b73830f3c94ae212bb388389d3763bce63e8d6bc684,real_source,adult,https://archive.ics.uci.edu/static/public/2/adult.zip,https://archive.ics.uci.edu/dataset/2/adult,Index
+data/raw/uci_adult/adult.data,3974305,5b00264637dbfec36bdeaab5676b0b309ff9eb788d63554ca0a249491c86603d,real_source,adult,https://archive.ics.uci.edu/static/public/2/adult.zip,https://archive.ics.uci.edu/dataset/2/adult,adult.data
+data/raw/uci_adult/adult.names,5229,c248284c0b5de30c9e1958d6cdd168a34a654758b620e68f46aefa83fc0a576a,real_source,adult,https://archive.ics.uci.edu/static/public/2/adult.zip,https://archive.ics.uci.edu/dataset/2/adult,adult.names
+data/raw/uci_adult/adult.test,2003153,a2a9044bc167a35b2361efbabec64e89d69ce82d9790d2980119aac5fd7e9c05,real_source,adult,https://archive.ics.uci.edu/static/public/2/adult.zip,https://archive.ics.uci.edu/dataset/2/adult,adult.test
+data/raw/uci_adult/old.adult.names,4267,43cca99f2bdbff47fc2f7e29a27a5c85e7f69dbcf56b99db8cf4f5b68d639408,real_source,adult,https://archive.ics.uci.edu/static/public/2/adult.zip,https://archive.ics.uci.edu/dataset/2/adult,old.adult.names
+data/raw/uci_bank_marketing/bank-full.csv,4610348,d1513ec63b385506f7cfce9f2c5caa9fe99e7ba4e8c3fa264b3aaf0f849ed32d,real_source,bank_marketing,https://www.archive.ics.uci.edu/static/public/222/bank%2Bmarketing.zip,https://archive.ics.uci.edu/dataset/222/bank%2Bmarketing,bank-full.csv
+data/raw/uci_bank_marketing/bank-names.txt,3864,3899a77082573ed676a7dfce3765a5307915c7f11b1fe2f6f55fd3c5467c12f7,real_source,bank_marketing,https://www.archive.ics.uci.edu/static/public/222/bank%2Bmarketing.zip,https://archive.ics.uci.edu/dataset/222/bank%2Bmarketing,bank-names.txt
+data/raw/uci_bank_marketing/bank.csv,461474,dc8d576e9bda0f41ee891251bd84bab9a39ce576cba715aac08adc2374a01fde,real_source,bank_marketing,https://www.archive.ics.uci.edu/static/public/222/bank%2Bmarketing.zip,https://archive.ics.uci.edu/dataset/222/bank%2Bmarketing,bank.csv
+data/raw/uci_online_retail_ii/online_retail_II.xlsx,45622278,bcbe73b35f5b7babf197fb0cb983a11f5d9ff929078d4aa53d171b1f2df2e980,real_source,online_retail_ii,https://archive.ics.uci.edu/static/public/502/online%2Bretail%2Bii.zip,https://archive.ics.uci.edu/dataset/502/online%2Bretail%2Bii,online_retail_II.xlsx
+data/synthetic/synthetic_business_rule_violations.csv,196,d0b1548a7bd126c50728031521333cf830c136ebd8fa76a57e2d9410c244c643,synthetic_fixture,synthetic,,,
+data/synthetic/synthetic_duplicate_records.csv,133,bcad75bd2b5baf3b34dd6989b488923388beb760e182f9fe91f38b44355d2f2a,synthetic_fixture,synthetic,,,
+data/synthetic/synthetic_invalid_dates.csv,201,36669e7a58344e0c60b3a197207f6e7163ba9f5f35886df4ad3c1a3defce4b40,synthetic_fixture,synthetic,,,
+data/synthetic/synthetic_missing_values.csv,149,90bbf5e02c251ccdbb224e7440d9cee9c27ff6d71cd8ed244cdc45ab43894f2b,synthetic_fixture,synthetic,,,
+data/synthetic/synthetic_mixed_types.csv,133,09083bfd0b491dae54118b86eaf665eda429f8f5b0a3e1e619b3247cbf20f869,synthetic_fixture,synthetic,,,

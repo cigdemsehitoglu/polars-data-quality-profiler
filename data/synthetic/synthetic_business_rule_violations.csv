@@ -1,0 +1,7 @@
+﻿item_id,category,quantity,unit_price,currency
+5001,Electronics,2,199.99,USD
+5002,electronics,1,49.99,USD
+5003,Home,0,12.0,USD
+5004,Home,-4,8.5,USD
+5005,Food,3,-2.0,USD
+5006,food,1,0,EUR

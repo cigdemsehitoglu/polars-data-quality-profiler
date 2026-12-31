@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.DS_Store
+.coverage
+htmlcov/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+reports/*.json
+reports/*.html
+
+# Keep raw UCI source binaries out of Git; restore locally from the manifest.
+data/raw/*
+!data/raw/*/
+data/raw/*/*
+!data/raw/*/README.md

@@ -1,0 +1,6 @@
+﻿record_id,quantity,unit_price,is_active
+4001,3,12.50,true
+4002,five,9.99,false
+4003,2,unknown,yes
+4004,,0,1
+4005,-1,4.25,no

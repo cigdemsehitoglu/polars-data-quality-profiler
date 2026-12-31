@@ -1,0 +1,6 @@
+﻿order_id,customer_id,product,quantity,unit_price
+1001,C001,Mug,2,4.5
+1002,,Plate,1,8.0
+1003,C003,,3,2.25
+1004,,Bowl,,5.0
+1005,C005,Spoon,4,
