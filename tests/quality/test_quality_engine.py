@@ -1,4 +1,5 @@
 import polars as pl
+import pytest
 
 from polars_profiler.quality.quality_engine import run_quality_checks
 
@@ -17,3 +18,13 @@ def test_quality_engine_combines_findings_and_summary():
     assert result["dataset"]["metadata"]["source"] == "test.csv"
     assert result["status"] == "warning"
     assert result["summary"]["warning_count"] == 2
+
+
+def test_unknown_quality_rule_family_is_rejected():
+    frame = pl.DataFrame({"id": [1, 1]})
+
+    with pytest.raises(ValueError, match="Unknown quality rule family.*duplicate"):
+        run_quality_checks(
+            frame,
+            rules={"duplicate": {"subset": ["id"]}},
+        )

@@ -23,16 +23,25 @@ def check_missing_values(
 ) -> list[dict[str, Any]]:
     """Return one missingness result per selected column.
 
-    ``missing_tokens`` is keyed by column; ``"*"`` applies to all columns.
-    With ``trim_tokens=True``, whitespace is trimmed only in a temporary
+    missing_tokens is keyed by column; the '*' key applies to all columns.
+    With trim_tokens=True, whitespace is trimmed only in a temporary
     comparison value. Original strings and the input frame are never changed.
     Without thresholds, any observed missing value is reported as a warning.
+    Unknown missing_tokens columns raise ValueError instead of being silently
+    ignored.
     """
     df = as_dataframe(frame)
     selected = list(columns) if columns is not None else list(df.columns)
     require_columns(df, selected)
     severity = validate_severity(severity)
     tokens_map = dict(missing_tokens or {})
+    unknown_token_columns = [
+        column for column in tokens_map if column != "*" and column not in df.columns
+    ]
+    if unknown_token_columns:
+        raise ValueError(
+            f"missing_tokens contains unknown column(s): {unknown_token_columns!r}"
+        )
     results: list[dict[str, Any]] = []
     row_count = df.height
 
