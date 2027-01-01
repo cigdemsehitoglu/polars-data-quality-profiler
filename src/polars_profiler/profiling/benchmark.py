@@ -13,7 +13,7 @@ from typing import Any
 
 import polars as pl
 
-from ..io.loader import describe_source
+from ..io.loader import ReaderOptionError, describe_source
 
 try:
     import psutil
@@ -49,12 +49,27 @@ def benchmark_dataset(
 
     ``file_format`` and ``reader_options`` are passed to ``load_dataset``, and its
     errors are raised unchanged. Needs ``psutil``.
+
+    Reader options are sent to the new processes with ``pickle``, so each one must
+    be picklable: a callable that ``load_dataset`` accepts, such as a lambda or a
+    local function, raises ``ReaderOptionError`` here. A function must also be
+    importable by those processes, not defined in a script or notebook.
     """
     if type(repetitions) is not int or repetitions < 1:
         raise ValueError(f"repetitions must be a positive integer, got {repetitions!r}")
     if psutil is None:
         raise ImportError("Benchmarks need psutil. Install it with: pip install psutil")
     source = describe_source(path, file_format=file_format, **reader_options)
+    for name, value in reader_options.items():
+        try:
+            pickle.dumps(value)
+        except (pickle.PicklingError, TypeError, AttributeError) as error:
+            raise ReaderOptionError(
+                f"Reader option {name!r} cannot be pickled: {error}. benchmark_dataset "
+                "runs in separate processes, so every reader option must be picklable. "
+                "Replace a lambda or local function with a function from an importable "
+                "module."
+            ) from error
 
     options = {"lazy": lazy, "file_format": file_format, **reader_options}
     runs = [_run(path, options) for _ in range(WARMUP_RUNS + repetitions)]

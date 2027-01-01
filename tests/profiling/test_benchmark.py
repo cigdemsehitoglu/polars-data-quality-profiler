@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 from conftest import assert_json_safe
 
@@ -48,3 +50,15 @@ def test_file_format_is_used_for_files_without_a_known_extension(orders):
 def test_loader_errors_in_the_benchmark_process_are_raised_unchanged(orders):
     with pytest.raises(ReaderOptionError, match="delimiter"):
         benchmark_dataset(orders, delimiter=";")
+
+
+def test_unpicklable_reader_option_is_rejected_before_a_worker_starts(orders, monkeypatch):
+    result = benchmark_dataset(
+        orders, repetitions=1, lazy=True, separator=";", with_column_names=list
+    )
+    assert result["dataset"] == {"row_count": 3, "column_count": 2}
+
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: pytest.fail("worker started"))
+    with pytest.raises(ReaderOptionError, match="'with_column_names'.*picklable") as caught:
+        benchmark_dataset(orders, repetitions=1, lazy=True, with_column_names=lambda names: names)
+    assert caught.value.__cause__ is not None
