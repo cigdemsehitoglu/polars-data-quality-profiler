@@ -1,4 +1,5 @@
 import polars as pl
+import pytest
 
 from polars_profiler.quality.missing_checks import check_missing_values
 
@@ -24,3 +25,16 @@ def test_missing_values_count_nulls_tokens_and_empty_values_without_mutation():
 def test_missing_percentage_uses_all_rows():
     frame = pl.DataFrame({"value": [None, "a", "b", "c"]})
     assert check_missing_values(frame)[0]["percentage"] == 25.0
+
+
+def test_missing_tokens_reject_unknown_columns_but_keep_wildcard():
+    frame = pl.DataFrame({"status": ["?", "ok"]})
+
+    with pytest.raises(ValueError, match="missing_tokens.*unknown column.*Status"):
+        check_missing_values(frame, missing_tokens={"Status": "?"})
+
+    result = check_missing_values(
+        frame,
+        missing_tokens={"*": "?"},
+    )[0]
+    assert result["count"] == 1
