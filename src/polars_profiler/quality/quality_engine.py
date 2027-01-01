@@ -12,6 +12,8 @@ from .date_checks import check_date_values
 from .duplicate_checks import check_duplicates
 from .missing_checks import check_missing_values
 
+_SUPPORTED_RULE_FAMILIES = frozenset({"missing", "duplicates", "dates", "business"})
+
 
 def run_quality_checks(
     frame: pl.DataFrame | pl.LazyFrame,
@@ -24,13 +26,21 @@ def run_quality_checks(
 ) -> dict[str, Any]:
     """Run configured checks and return a stable JSON-ready payload.
 
-    Supported ``rules`` keys are ``missing``, ``duplicates``, ``dates``, and
-    ``business``. Missing keys mean the check family is disabled. A LazyFrame
-    is collected once at this orchestration boundary and the input is never
+    Supported rule keys are missing, duplicates, dates, and business. Missing
+    keys mean the check family is disabled. Unknown family names raise
+    ValueError instead of silently skipping validation. A LazyFrame is
+    collected once at this orchestration boundary and the input is never
     modified.
     """
     df = as_dataframe(frame)
     config = dict(rules or {})
+    unknown_families = [key for key in config if key not in _SUPPORTED_RULE_FAMILIES]
+    if unknown_families:
+        raise ValueError(
+            "Unknown quality rule family/families: "
+            f"{unknown_families!r}. Supported families are {sorted(_SUPPORTED_RULE_FAMILIES)}."
+        )
+
     findings: list[dict[str, Any]] = []
 
     if "missing" in config:
