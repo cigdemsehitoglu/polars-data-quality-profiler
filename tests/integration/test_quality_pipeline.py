@@ -77,7 +77,7 @@ def test_invalid_date_fixture_is_used_by_quality_validation():
     frame = load_dataset(SYNTHETIC / "synthetic_invalid_dates.csv")
     result = run_quality_checks(
         frame,
-        rules={"dates": {"date_columns": {"event_date": "%Y-%m-%d"}},
+        rules={"dates": {"date_columns": {"event_date": "%Y-%m-%d"}}},
     )
 
     assert result["status"] == "warning"
