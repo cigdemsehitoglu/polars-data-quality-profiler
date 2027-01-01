@@ -143,4 +143,3 @@ def test_bank_manifest_uses_canonical_source_and_nested_members():
         "bank.zip/bank.csv",
         "bank.zip/bank-names.txt",
     }
-}
