@@ -4,6 +4,7 @@ from conftest import ADULT_TEST, ADULT_TRAIN, BANK, RETAIL, SYNTHETIC, assert_js
 
 from polars_profiler import (
     DatasetReadError,
+    LoaderError,
     ReaderOptionError,
     UnsupportedFormatError,
     describe_source,
@@ -52,6 +53,24 @@ def test_csv_options_are_forwarded(csv):
         "order_id": [1001, 1002],
         "postcode": ["00745", None],
     }
+
+
+@pytest.mark.parametrize(
+    "lazy, options, cause",
+    [
+        (False, {"n_rows": -1}, OverflowError),
+        (True, {"n_rows": -1}, OverflowError),
+        (False, {"skip_rows": -1}, OverflowError),
+        (True, {"skip_rows": -1}, OverflowError),
+        (False, {"encoding": "not_an_encoding"}, LookupError),
+        (True, {"encoding": "not_an_encoding"}, ValueError),
+    ],
+)
+def test_invalid_csv_options_preserve_cause(csv, lazy, options, cause):
+    with pytest.raises(ReaderOptionError) as exc:
+        load_dataset(csv(ORDERS), lazy=lazy, **options)
+    assert isinstance(exc.value, LoaderError)
+    assert isinstance(exc.value.__cause__, cause)
 
 
 def test_source_values_and_headers_are_not_cleaned(csv):

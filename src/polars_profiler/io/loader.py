@@ -99,7 +99,7 @@ def load_dataset(
             f"An option for {reader.__name__} refers to a column that is not in "
             f"{path.name}: {error}"
         ) from error
-    except (TypeError, ValueError) as error:
+    except (TypeError, ValueError, OverflowError, LookupError) as error:
         raise ReaderOptionError(f"Invalid option for {reader.__name__}: {error}") from error
     return frame
 
