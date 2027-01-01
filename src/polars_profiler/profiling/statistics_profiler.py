@@ -17,7 +17,7 @@ from .._common import (
 )
 
 MAX_TOP_N = 1000
-TICKS_PER_SECOND = {"ms": 1e3, "us": 1e6, "ns": 1e9}
+TICKS_PER_SECOND = {"ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}
 
 
 def profile_statistics(
@@ -40,8 +40,8 @@ def profile_statistics(
       counted separately, so they cannot turn every statistic into null.
     - ``std`` is the sample standard deviation (ddof=1). Quantiles interpolate
       linearly.
-    - Dates and times are ISO 8601 text and durations are seconds, both at the
-      column's own precision.
+    - Dates and times are ISO 8601 text at the column's own precision. Durations
+      are seconds, rounded to the nearest float.
     - Top values are ordered by count, then by value. Their percentage is a share
       of the non-null values.
 
@@ -80,6 +80,13 @@ def profile_statistics(
 
         if column.category == "numeric":
             summary["quantiles"] = {str(q): summary.pop(f"q{q}") for q in quantiles}
+        elif column.dtype == pl.Duration:
+            # Divide Python integers: Polars would round the ticks to floats first.
+            scale = TICKS_PER_SECOND[column.dtype.time_unit]
+            summary = {
+                key: None if ticks is None else ticks / scale
+                for key, ticks in summary.items()
+            }
         elif column.category in ("text", "boolean"):
             top = top_values[column.key]
             summary = {
@@ -130,7 +137,8 @@ def _metrics(column: Column, quantiles: tuple[float, ...]) -> pl.Expr:
     """Return one struct with the column's counts and its category's statistics.
 
     Field names and their order are those of the output, except for the quantiles,
-    which profile_statistics puts in their place.
+    which profile_statistics puts in their place. It also converts duration bounds
+    from ticks to seconds.
     """
     source = pl.col(column.key)
     metrics = {"null_count": source.null_count()}
@@ -164,12 +172,12 @@ def _metrics(column: Column, quantiles: tuple[float, ...]) -> pl.Expr:
 
 
 def _temporal_bound(bound: pl.Expr, dtype: pl.DataType) -> pl.Expr:
-    """Convert a bound to seconds or ISO 8601 text before it leaves Polars.
+    """Convert a bound to integer ticks or ISO 8601 text before it leaves Polars.
 
     Python's temporal types have no nanoseconds and a smaller range.
     """
     if dtype == pl.Duration:
-        return bound.to_physical() / TICKS_PER_SECOND[dtype.time_unit]
+        return bound.to_physical()
     if dtype != pl.Datetime:
         return bound.dt.to_string("iso")
     if dtype.time_zone is None:

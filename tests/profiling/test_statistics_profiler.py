@@ -101,6 +101,8 @@ def test_dates_times_and_durations_become_json_values():
         ([0, 1], pl.Datetime("ns"), "1970-01-01T00:00:00", "1970-01-01T00:00:00.000000001"),
         ([1, 2], pl.Time, "00:00:00.000000001", "00:00:00.000000002"),
         ([1, 2], pl.Duration("ns"), 1e-9, 2e-9),
+        # As a float64, 2**53 + 1 rounds to 2**53. The seconds must still differ.
+        ([2**53, 2**53 + 1], pl.Duration("us"), 9007199254.740992, 9007199254.740993),
         ([0, 10**17], pl.Duration("ms"), 0.0, 1e14),  # more than a timedelta can hold
     ],
 )
