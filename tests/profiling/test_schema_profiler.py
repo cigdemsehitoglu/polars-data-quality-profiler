@@ -18,6 +18,7 @@ def test_columns_keep_their_order_and_types():
         }
     )
     result = profile_schema(frame)
+    assert result == profile_schema(frame.lazy())
     assert_json_safe(result)
     assert result["dataset"] == {"row_count": 2, "column_count": 6}
     assert result["column_names"] == frame.columns
@@ -29,11 +30,6 @@ def test_columns_keep_their_order_and_types():
         ("List(String)", "nested"),
         ("Null", "null"),
     ]
-
-
-def test_lazy_matches_eager():
-    frame = pl.DataFrame({"order_id": [1001, 1002], "product": ["Mug", "Plate"]})
-    assert profile_schema(frame) == profile_schema(frame.lazy())
 
 
 @needs(BANK)

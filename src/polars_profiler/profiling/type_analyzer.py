@@ -18,6 +18,7 @@ from .._common import (
     dataset_shape,
     percentage,
     require_frame,
+    value_frequencies,
     with_safe_names,
 )
 
@@ -64,35 +65,20 @@ def analyze_types(
         raise ValueError(f"sample_size must be a positive integer or None, got {sample_size!r}")
 
     lazy, columns = with_safe_names(frame)
-    total_rows = lazy.select(pl.len()).collect().item()
+    total_rows = frame.height if isinstance(frame, pl.DataFrame) else None
+    if sample_size is not None and total_rows is None:
+        total_rows = lazy.select(pl.len()).collect().item()
     sampled = sample_size is not None and sample_size < total_rows
     if sampled:
         lazy = lazy.gather_every(-(-total_rows // sample_size))  # rounds up
 
     text_columns = [column for column in columns if column.category == "text"]
-    totals, *distinct = pl.collect_all(
-        [
-            lazy.select(_totals(columns)),
-            *(_distinct_text(lazy, column) for column in text_columns),
-        ]
-    )
+    queries = [_distinct_text(lazy, column) for column in text_columns]
+    totals, *distinct = pl.collect_all([lazy.select(_totals(columns)), *queries])
     totals = totals.row(0, named=True)
+    if total_rows is None:
+        total_rows = totals["rows"]
     distinct = {column.key: values for column, values in zip(text_columns, distinct)}
-
-    profiles = []
-    for column in columns:
-        apparent_type, patterns, observations = _analyze_column(column, totals, distinct)
-        profiles.append(
-            {
-                "name": column.name,
-                "dtype": str(column.dtype),
-                "category": column.category,
-                "apparent_type": apparent_type,
-                "values_analyzed": totals[column.key]["non_null"],
-                "value_patterns": patterns,
-                "observations": observations,
-            }
-        )
 
     return {
         "dataset": dataset_shape(total_rows, len(columns)),
@@ -102,7 +88,7 @@ def analyze_types(
             "rows_analyzed": totals["rows"],
         },
         "observations": _frame_observations(columns, totals, distinct),
-        "columns": profiles,
+        "columns": [_analyze_column(column, totals, distinct) for column in columns],
     }
 
 
@@ -125,16 +111,16 @@ def _totals(columns: list[Column]) -> list[pl.Expr]:
 
 def _analyze_column(
     column: Column, totals: dict[str, Any], distinct: dict[str, pl.DataFrame]
-) -> tuple[str, dict[str, int] | None, list[dict[str, Any]]]:
-    """Return the apparent type, the pattern counts (text only) and the observations."""
-    rows = totals["rows"]
-    non_null = totals[column.key]["non_null"]
-    if rows and not non_null:
-        return "null", None, []
-    if column.category == "text":
-        return _analyze_text(distinct[column.key], non_null)
+) -> dict[str, Any]:
+    counts = totals[column.key]
+    non_null = counts["non_null"]
+    apparent_type, patterns = column.category, None
     observations = []
-    if non_null and totals[column.key].get("fractional") == 0:
+    if totals["rows"] and not non_null:
+        apparent_type = "null"
+    elif column.category == "text":
+        apparent_type, patterns, observations = _analyze_text(distinct[column.key], non_null)
+    elif non_null and counts.get("fractional") == 0:
         observations.append(
             _observation(
                 "whole_number_floats",
@@ -144,7 +130,15 @@ def _analyze_column(
                 non_null,
             )
         )
-    return column.category, None, observations
+    return {
+        "name": column.name,
+        "dtype": str(column.dtype),
+        "category": column.category,
+        "apparent_type": apparent_type,
+        "values_analyzed": non_null,
+        "value_patterns": patterns,
+        "observations": observations,
+    }
 
 
 def _distinct_text(lazy: pl.LazyFrame, column: Column) -> pl.LazyFrame:
@@ -161,13 +155,9 @@ def _distinct_text(lazy: pl.LazyFrame, column: Column) -> pl.LazyFrame:
         .otherwise(pl.lit("text"))
     )
     return (
-        lazy.select(pl.col(column.key).cast(pl.String).alias("value"))
-        .drop_nulls()
-        .group_by("value")
-        .agg(pl.len().alias("count"))
+        value_frequencies(lazy, column)
         .with_columns(pl.col("value").str.strip_chars().alias("stripped"))
         .with_columns(pattern.alias("pattern"))
-        .sort(["count", "value"], descending=[True, False])
     )
 
 
@@ -177,9 +167,10 @@ def _analyze_text(
     counts = dict(distinct.group_by("pattern").agg(pl.col("count").sum()).iter_rows())
     patterns = {name: counts.get(name, 0) for name in _PATTERNS}
     filled = non_null - patterns["blank"]
+    if not filled:
+        return "blank", patterns, []
     numeric = patterns["integer"] + patterns["decimal"]
     dates = patterns["iso_date"] + patterns["other_date"]
-    boolean_styles = _boolean_styles(distinct, filled)
 
     pattern, stripped = pl.col("pattern"), pl.col("stripped")
     is_filled = pattern != "blank"
@@ -196,9 +187,7 @@ def _analyze_text(
             )
 
     # What the column as a whole looks like.
-    if not filled:
-        apparent_type = "blank"
-    elif boolean_styles:
+    if patterns["boolean"] and (boolean_styles := _boolean_styles(distinct, filled)):
         apparent_type = "boolean"
         observe(
             "boolean_stored_as_text",
@@ -237,7 +226,7 @@ def _analyze_text(
                 observe(code, message, is_filled & ~matching)
             elif count == filled / 2:
                 observe(code, f"Half of the non-blank values look like {label}.", matching)
-            else:
+            elif count:
                 message = f"Some non-blank values look like {label}, but most do not."
                 observe(code, message, matching)
     else:

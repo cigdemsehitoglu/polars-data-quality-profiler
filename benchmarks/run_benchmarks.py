@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 from polars_profiler import benchmark_dataset
+from polars_profiler.profiling.benchmark import STAGES
 
 ROOT = Path(__file__).resolve().parents[1]
 SYNTHETIC = "synthetic/synthetic_mixed_types.csv"
@@ -24,12 +25,11 @@ CASES = [
     (RETAIL, {"sheet_name": "Year 2009-2010"}),
     (RETAIL, {"sheet_name": "Year 2010-2011"}),
 ]
-STAGES = ("load", "schema", "statistics", "type_analysis", "total")
 
 if __name__ == "__main__":
     results = []
     print("| File | Sheet | Mode |", " | ".join(STAGES), "| Peak memory |")
-    print("|---|---|---|" + "---:|" * 6)
+    print("|---|---|---|" + "---:|" * (len(STAGES) + 1))
     for path, options in CASES:
         result = benchmark_dataset(ROOT / "data" / path, repetitions=5, **options)
         results.append(result)

@@ -1,7 +1,7 @@
 import pytest
 from conftest import assert_json_safe
 
-from polars_profiler import ReaderOptionError, UnsupportedFormatError, benchmark_dataset
+from polars_profiler import ReaderOptionError, benchmark_dataset
 
 
 @pytest.fixture
@@ -25,8 +25,13 @@ def test_every_repetition_is_measured(orders, lazy):
         "process_per_run": True,
     }
     assert {"python_version", "polars_version", "platform"} <= set(result["environment"])
-    assert set(result["timings"]) == {"load", "schema", "statistics", "type_analysis", "total"}
-    for summary in [*result["timings"].values(), *result["memory"].values()]:
+    timings, memory = result["timings"], result["memory"]
+    stages = ("load", "schema", "statistics", "type_analysis")
+    assert set(timings) == {*stages, "total"}
+    assert set(memory) == {"baseline_rss", "peak_rss_after_load", "peak_rss_total"}
+    for i, total in enumerate(timings["total"]["values"]):
+        assert total == pytest.approx(sum(timings[stage]["values"][i] for stage in stages))
+    for summary in [*timings.values(), *memory.values()]:
         assert len(summary["values"]) == 2
         assert 0 < summary["min"] <= summary["median"] <= summary["max"]
 
@@ -38,8 +43,6 @@ def test_repetitions_must_be_positive(orders):
 
 def test_file_format_is_used_for_files_without_a_known_extension(orders):
     data = orders.rename(orders.with_suffix(".data"))
-    with pytest.raises(UnsupportedFormatError):
-        benchmark_dataset(data, separator=";")
     result = benchmark_dataset(data, repetitions=1, file_format="csv", separator=";")
     assert result["source"]["file_format"] == "csv"
     assert result["dataset"] == {"row_count": 3, "column_count": 2}

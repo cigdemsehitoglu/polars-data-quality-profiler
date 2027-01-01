@@ -36,21 +36,19 @@ def test_shared_contract():
     }
 
 
-def test_all_modules_share_the_dataset_block():
-    frame = pl.DataFrame({"quantity": ["1", "five", None]})
-    expected = {"row_count": 3, "column_count": 1}
-    for profile in (profile_schema, profile_statistics, analyze_types):
-        assert profile(frame)["dataset"] == expected
-    assert analyze_types(frame, sample_size=1)["dataset"] == expected
-
-
-def test_file_with_headers_but_no_rows():
-    frame = pl.DataFrame(schema={"order_id": pl.Int64, "product": pl.String, "price": pl.Float64})
-    for profile in (profile_schema, profile_statistics, analyze_types):
-        result = profile(frame)
+@pytest.mark.parametrize("frame", [
+    pl.DataFrame({"quantity": ["1", "five", None]}),
+    pl.DataFrame(schema={"order_id": pl.Int64, "product": pl.String, "price": pl.Float64}),
+])
+def test_all_modules_share_the_dataset_block(frame):
+    expected = {"row_count": frame.height, "column_count": frame.width}
+    stats = profile_statistics(frame)
+    sample = analyze_types(frame, sample_size=1)
+    for result in (profile_schema(frame), stats, analyze_types(frame), sample):
         assert_json_safe(result)
-        assert result["dataset"] == {"row_count": 0, "column_count": 3}
-    assert profile_statistics(frame)["columns"][0]["null_percentage"] is None
+        assert result["dataset"] == expected
+    if frame.is_empty():
+        assert stats["columns"][0]["null_percentage"] is None
 
 
 def test_numeric_summary():
@@ -69,8 +67,9 @@ def test_nan_and_infinity_are_counted_but_not_averaged():
     assert column["null_count"] == 1  # NaN is not null
 
 
-def test_top_values_are_bounded_and_ordered():
-    column = profile_column(["Plate", "Bowl", "Mug", "Mug", None], top_n=2)
+@pytest.mark.parametrize("dtype", [pl.String, pl.Categorical, pl.Enum(["Plate", "Mug", "Bowl"])])
+def test_top_values_are_bounded_and_ordered(dtype):
+    column = profile_column(["Plate", "Bowl", "Mug", "Mug", None], dtype, top_n=2)
     assert column["statistics"]["top_values"] == [
         {"value": "Mug", "count": 2, "percentage": 50.0},
         {"value": "Bowl", "count": 1, "percentage": 25.0},  # ties are sorted by value
