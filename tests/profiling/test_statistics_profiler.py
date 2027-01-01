@@ -95,6 +95,34 @@ def test_dates_times_and_durations_become_json_values():
     assert profile_column([timedelta(minutes=1)])["statistics"]["max"] == 60.0
 
 
+@pytest.mark.parametrize(
+    "ticks, dtype, low, high",
+    [
+        ([0, 1], pl.Datetime("ns"), "1970-01-01T00:00:00", "1970-01-01T00:00:00.000000001"),
+        ([1, 2], pl.Time, "00:00:00.000000001", "00:00:00.000000002"),
+        ([1, 2], pl.Duration("ns"), 1e-9, 2e-9),
+        # As a float64, 2**53 + 1 rounds to 2**53. The seconds must still differ.
+        ([2**53, 2**53 + 1], pl.Duration("us"), 9007199254.740992, 9007199254.740993),
+        ([0, 10**17], pl.Duration("ms"), 0.0, 1e14),  # more than a timedelta can hold
+    ],
+)
+def test_temporal_bounds_keep_the_precision_and_range_of_the_column(ticks, dtype, low, high):
+    frame = pl.DataFrame({"x": pl.Series([*ticks, None]).cast(dtype)})
+    for source in (frame, frame.lazy()):
+        result = profile_statistics(source)
+        assert_json_safe(result)
+        assert result["columns"][0]["statistics"] == {"min": low, "max": high}
+    assert profile_column([None], dtype)["statistics"] == {"min": None, "max": None}
+
+
+def test_time_zone_offsets_are_written_in_full():
+    values = pl.Series([-(5 * 10**15), 0]).cast(pl.Datetime("us", "Asia/Kolkata"))
+    assert profile_column(values)["statistics"] == {
+        "min": "1811-07-23T21:00:08+05:53:28",  # local mean time, before standard zones
+        "max": "1970-01-01T05:30:00+05:30",
+    }
+
+
 def test_dates_after_year_9999_do_not_stop_the_profile():
     typo = pl.Series([20458, 6667871]).cast(pl.Date)  # 2026-01-05 and 20226-01-05
     for values in (typo, typo.cast(pl.Datetime)):

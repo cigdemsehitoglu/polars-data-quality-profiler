@@ -17,6 +17,7 @@ from .._common import (
 )
 
 MAX_TOP_N = 1000
+TICKS_PER_SECOND = {"ms": 1_000, "us": 1_000_000, "ns": 1_000_000_000}
 
 
 def profile_statistics(
@@ -39,6 +40,8 @@ def profile_statistics(
       counted separately, so they cannot turn every statistic into null.
     - ``std`` is the sample standard deviation (ddof=1). Quantiles interpolate
       linearly.
+    - Dates and times are ISO 8601 text at the column's own precision. Durations
+      are seconds, rounded to the nearest float.
     - Top values are ordered by count, then by value. Their percentage is a share
       of the non-null values.
 
@@ -77,9 +80,13 @@ def profile_statistics(
 
         if column.category == "numeric":
             summary["quantiles"] = {str(q): summary.pop(f"q{q}") for q in quantiles}
-        elif column.category == "temporal":
-            far = {key: summary.pop(f"far_{key}", None) for key in ("min", "max")}
-            summary = {key: far[key] or summary[key] for key in ("min", "max")}
+        elif column.dtype == pl.Duration:
+            # Divide Python integers: Polars would round the ticks to floats first.
+            scale = TICKS_PER_SECOND[column.dtype.time_unit]
+            summary = {
+                key: None if ticks is None else ticks / scale
+                for key, ticks in summary.items()
+            }
         elif column.category in ("text", "boolean"):
             top = top_values[column.key]
             summary = {
@@ -129,8 +136,9 @@ def _check_quantiles(quantiles: Any) -> tuple[float, ...]:
 def _metrics(column: Column, quantiles: tuple[float, ...]) -> pl.Expr:
     """Return one struct with the column's counts and its category's statistics.
 
-    Field names and their order are those of the output, except for the quantiles and
-    the ``far_`` dates, which profile_statistics puts in their place.
+    Field names and their order are those of the output, except for the quantiles,
+    which profile_statistics puts in their place. It also converts duration bounds
+    from ticks to seconds.
     """
     source = pl.col(column.key)
     metrics = {"null_count": source.null_count()}
@@ -158,14 +166,24 @@ def _metrics(column: Column, quantiles: tuple[float, ...]) -> pl.Expr:
         for q in quantiles:
             metrics[f"q{q}"] = finite.quantile(q, interpolation="linear")
     elif column.category == "temporal":
-        for key, bound in (("min", source.min()), ("max", source.max())):
-            metrics[key] = bound
-            if column.dtype in (pl.Date, pl.Datetime):
-                # Python has no dates outside years 1 to 9999, so pass those on as text.
-                fits = bound.dt.year().is_between(1, 9999)
-                metrics[key] = pl.when(fits).then(bound)
-                metrics[f"far_{key}"] = pl.when(~fits).then(bound.cast(pl.String))
+        metrics["min"] = _temporal_bound(source.min(), column.dtype)
+        metrics["max"] = _temporal_bound(source.max(), column.dtype)
     return pl.struct(**metrics).alias(column.key)
+
+
+def _temporal_bound(bound: pl.Expr, dtype: pl.DataType) -> pl.Expr:
+    """Convert a bound to integer ticks or ISO 8601 text before it leaves Polars.
+
+    Python's temporal types have no nanoseconds and a smaller range.
+    """
+    if dtype == pl.Duration:
+        return bound.to_physical()
+    if dtype != pl.Datetime:
+        return bound.dt.to_string("iso")
+    if dtype.time_zone is None:
+        return bound.dt.to_string("%Y-%m-%dT%H:%M:%S%.f")
+    # Historical offsets can have seconds (+05:53:28). Drop them only when zero.
+    return bound.dt.to_string("%Y-%m-%dT%H:%M:%S%.f%::z").str.replace(":00$", "")
 
 
 def _top_values(lazy: pl.LazyFrame, column: Column, top_n: int) -> pl.LazyFrame:
