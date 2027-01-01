@@ -37,7 +37,6 @@ def test_load_profile_quality_and_reporting_pipeline(tmp_path):
                 "max_missing_percentage": 0.0,
                 "severity": "error",
             },
-            "duplicates": {"subset": ["order_id"], "severity": "warning"},
         },
         profile=profile,
         dataset_metadata={"source": path.name},
@@ -46,14 +45,20 @@ def test_load_profile_quality_and_reporting_pipeline(tmp_path):
     json_path = export_json_report(result, tmp_path / "quality.json")
     html_path = export_html_report(result, tmp_path / "quality.html")
     serialized = json.loads(json_path.read_text(encoding="utf-8"))
+    html_report = html_path.read_text(encoding="utf-8")
+
+    customer_id_finding = next(
+        finding
+        for finding in serialized["findings"]
+        if finding["rule_id"] == "missing_values"
+        and finding["column"] == "customer_id"
+    )
 
     assert result["status"] == "fail"
-    assert serialized["profile"]["source"]["file_name"] == path.name
-    assert serialized["profile"]["schema"]["dataset"]["row_count"] == 5
-    assert serialized["profile"]["statistics"]["columns"]
-    assert serialized["profile"]["types"]["columns"]
-    assert html_path.is_file()
-    assert "Data Quality Report" in html_path.read_text(encoding="utf-8")
+    assert serialized["profile"] == profile
+    assert customer_id_finding["count"] == 2
+    assert "missing_values" in html_report
+    assert "top_values" in html_report
 
 
 def test_duplicate_fixture_is_used_by_quality_validation():
@@ -72,7 +77,7 @@ def test_invalid_date_fixture_is_used_by_quality_validation():
     frame = load_dataset(SYNTHETIC / "synthetic_invalid_dates.csv")
     result = run_quality_checks(
         frame,
-        rules={"dates": {"date_columns": {"event_date": "%Y-%m-%d"}}},
+        rules={"dates": {"date_columns": {"event_date": "%Y-%m-%d"}},
     )
 
     assert result["status"] == "warning"
