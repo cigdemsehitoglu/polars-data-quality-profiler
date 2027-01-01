@@ -34,15 +34,24 @@ _DEFAULTS = {
 }
 
 _REDACTED = "<redacted>"
-_SECRET_NAME = re.compile(
-    r"secret|token|passw|pwd|key|auth|credential|signature|cookie|bearer|decrypt"
-    r"|connection_string|^sas",
-    re.IGNORECASE,
+# Ignoring case covers camelCase; "[\W_]?" covers the separators of the other styles.
+_SECRET_WORD = (
+    r"(?:secret|token|passw|passphrase|pwd|key|auth|credential|signature|cookie|bearer|decrypt"
+    r"|conn(?:ection)?[\W_]?str|shared[\W_]?access|(?<![a-z])sas|sas[\W_]?ur[il]"
+    r"|(?<![a-z])sig(?![a-z]))"
 )
-# User info and query string: where a URL can hold a password or a signature.
-_URL_SECRET = re.compile(r"(?<=://)[^/?#\s]+(?=@)|(?<=\?)[^#\s]+")
-# These map column names, and a column called "customer_key" is not a secret.
-_COLUMN_OPTIONS = {"schema", "schema_overrides", "dtypes", "hive_schema", "null_values"}
+_SECRET_NAME = re.compile(_SECRET_WORD, re.IGNORECASE)
+# The rest of a text after "AccountKey=", "Authorization: " or "Bearer ".
+_TEXT_SECRET = re.compile(
+    rf"({_SECRET_WORD}[\w.-]*[\\\"']*\s*[=:]\s*|\bbearer\s+).+", re.IGNORECASE | re.DOTALL
+)
+# User info, query string and fragment: where a URL can hold a password or a token.
+_URL_SECRET = re.compile(r"(?<=://)[^/?#\s]+(?=@)|(?<=[?#]).+", re.DOTALL)
+# These reader options hold column names, and a column called "customer_key" is not a
+# secret. The same names inside another option, such as storage_options, are not exempt.
+_COLUMN_OPTIONS = {
+    "columns", "new_columns", "schema", "schema_overrides", "dtypes", "hive_schema", "null_values"
+}
 
 
 class LoaderError(ValueError):
@@ -145,24 +154,29 @@ def describe_source(
         "file_size_bytes": path.stat().st_size,
         "sheet_name": sheet_name,
         "sheet_names": sheet_names,
-        "reader_options": _without_secrets(reader_options),
+        "reader_options": {
+            name: json_safe(value) if name in _COLUMN_OPTIONS else _without_secrets(value, name)
+            for name, value in reader_options.items()
+        },
     }
 
 
 def _without_secrets(value: Any, name: str = "") -> Any:
-    """Return a JSON-safe copy of an option, or of all options, without credentials."""
+    """Return a JSON-safe copy of the option value called ``name``, without credentials."""
     if _SECRET_NAME.search(name):
         return _REDACTED
-    if name in _COLUMN_OPTIONS:
-        return json_safe(value)
     if isinstance(value, Mapping):
         return {str(key): _without_secrets(item, str(key)) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
+        if len(value) == 2 and isinstance(value[0], (str, bytes)):  # such as an HTTP header
+            return [_without_secrets(value[0]), _without_secrets(value[1], str(value[0]))]
         return [_without_secrets(item) for item in value]
     value = json_safe(value)
-    if isinstance(value, str) and "://" in value:
-        return _URL_SECRET.sub(_REDACTED, value)
-    return value
+    if not isinstance(value, str):
+        return value
+    if "://" in value:
+        value = _URL_SECRET.sub(_REDACTED, value)
+    return _TEXT_SECRET.sub(rf"\1{_REDACTED}", value)
 
 
 def _existing_file(path: str | Path) -> Path:

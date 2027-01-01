@@ -161,6 +161,28 @@ def test_unknown_reader_options(csv):
 
 # describe_source
 
+# storage_options that hold a secret in an unusual place, and their redacted form.
+HIDDEN_SECRETS = [
+    ({"ConnectionString": "AccountKey=FAKE_SECRET"}, {"ConnectionString": "<redacted>"}),
+    (
+        {"config": "AccountName=shop;AccountKey=FAKE_SECRET"},
+        {"config": "AccountName=shop;AccountKey=<redacted>"},
+    ),
+    (
+        {"endpoint_url": "https://host/path#access_token=FAKE_SECRET"},
+        {"endpoint_url": "https://host/path#<redacted>"},
+    ),
+    ({"schema": {"password": "FAKE_SECRET"}}, {"schema": {"password": "<redacted>"}}),
+    (
+        {"headers": [("Authorization", "Bearer FAKE_SECRET"), ("Accept", "text/csv")]},
+        {"headers": [["Authorization", "<redacted>"], ["Accept", "text/csv"]]},
+    ),
+    (
+        {"headers": ["Cookie: a=1; session=FAKE_SECRET"]},
+        {"headers": ["Cookie: <redacted>"]},
+    ),
+]
+
 
 def test_describe_source_records_the_sheet(write_xlsx):
     path = write_xlsx(TWO_SHEETS)
@@ -213,9 +235,29 @@ def test_describe_source_redacts_credentials(csv):
     assert options == original
 
 
-def test_exported_reports_do_not_contain_credentials(csv, tmp_path):
+@pytest.mark.parametrize("storage, redacted", HIDDEN_SECRETS)
+def test_describe_source_redacts_hidden_secrets(csv, storage, redacted):
+    result = describe_source(csv(ORDERS), storage_options=storage)
+    assert result["reader_options"] == {"storage_options": redacted}
+
+
+def test_describe_source_keeps_column_names(csv):
+    options = {
+        "columns": ["customer_key", "product"],
+        "schema_overrides": {"customer_key": pl.String},
+    }
+    assert describe_source(csv(ORDERS), **options)["reader_options"] == {
+        "columns": ["customer_key", "product"],
+        "schema_overrides": {"customer_key": "String"},
+    }
+
+
+@pytest.mark.parametrize(
+    "secret", [{"aws_secret_access_key": "FAKE_SECRET"}, *(case[0] for case in HIDDEN_SECRETS)]
+)
+def test_exported_reports_do_not_contain_credentials(csv, tmp_path, secret):
     path = csv(ORDERS)
-    storage = {"aws_secret_access_key": "FAKE_SECRET", "aws_region": "us-east-1"}
+    storage = {**secret, "aws_region": "us-east-1"}
     profile = {"source": describe_source(path, storage_options=storage)}
     result = run_quality_checks(load_dataset(path), profile=profile)
     for export in (export_json_report, export_html_report):
