@@ -8,6 +8,8 @@ import polars as pl
 
 from ._frame import as_dataframe, require_columns, status_for, validate_severity
 
+_ALLOWED_RULE_KEYS = frozenset({"id", "description", "columns", "predicate", "severity"})
+
 
 def check_business_rules(
     frame: pl.DataFrame | pl.LazyFrame,
@@ -16,15 +18,24 @@ def check_business_rules(
 ) -> list[dict[str, Any]]:
     """Evaluate configured violation predicates.
 
-    Each rule must provide ``id``, ``description``, ``columns``, and
-    ``predicate``. The predicate receives an eager Polars DataFrame and returns
-    a Boolean ``pl.Expr``, ``pl.Series``, or iterable where ``True`` means a
-    row violates the rule. Arbitrary expression strings and ``eval`` are not
-    supported.
+    Each rule must provide id, description, columns, and predicate. The
+    predicate receives an eager Polars DataFrame and returns a Boolean
+    expression, Series, or iterable where True means a row violates the rule.
+    Arbitrary expression strings and eval are not supported. Unknown keys
+    raise ValueError so misspelled settings cannot silently fall back to
+    defaults.
     """
     df = as_dataframe(frame)
     results: list[dict[str, Any]] = []
     for index, rule in enumerate(rules):
+        unknown_keys = [key for key in rule if key not in _ALLOWED_RULE_KEYS]
+        if unknown_keys:
+            rule_name = str(rule.get("id", "")).strip() or f"at index {index}"
+            raise ValueError(
+                f"Business rule {rule_name!r} has unknown key(s): {unknown_keys!r}. "
+                f"Supported keys are {sorted(_ALLOWED_RULE_KEYS)}."
+            )
+
         rule_id = str(rule.get("id", "")).strip()
         description = str(rule.get("description", "")).strip()
         columns = list(rule.get("columns", []))
