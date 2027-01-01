@@ -23,9 +23,9 @@ All three real datasets were sourced from their official UCI Machine Learning Re
 - **Main file:** `bank-full.csv` — 45,211 data rows, 17 columns including target `y`.
 - **Sample file:** `bank.csv` — 4,521 data rows, same 17-column version.
 - **Delimiter:** semicolon (`;`); fields are quoted in the original files.
-- **Version selection:** the UCI archive contains `bank.zip` and `bank-additional.zip`. This project uses the original `bank.zip` 17-column version and excludes the 20-input `bank-additional.zip` version from v1.
+- **Version selection:** the outer UCI archive contains bank.zip and bank-additional.zip. The manifest selects the three files from the nested bank.zip archive (bank.zip/bank-full.csv, bank.zip/bank.csv, and bank.zip/bank-names.txt) and excludes the 20-input bank-additional.zip version from v1.
 - **Source page:** https://archive.ics.uci.edu/dataset/222/bank%2Bmarketing
-- **Official archive:** https://www.archive.ics.uci.edu/static/public/222/bank%2Bmarketing.zip
+- **Official archive:** https://archive.ics.uci.edu/static/public/222/bank%2Bmarketing.zip
 - **Citation:** Moro, S., Rita, P., & Cortez, P. (2014). *Bank Marketing* [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5K306.
 - **License:** CC BY 4.0; retain attribution.
 
