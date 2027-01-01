@@ -84,9 +84,11 @@ def load_dataset(
 
     reader = _find_reader(fmt, lazy)
     options = _merge_options(reader, _DEFAULTS[fmt], reader_options)
-    if fmt == "xlsx" and options.get("table_name") is None:
-        options["sheet_name"] = _select_sheet(path, _sheet_names(path), options)
-        options.pop("sheet_id", None)
+    if fmt == "xlsx":
+        sheet_name = _select_sheet(path, options)
+        if sheet_name is not None:
+            options["sheet_name"] = sheet_name
+            options.pop("sheet_id", None)
 
     try:
         frame = reader(path, **options)
@@ -101,6 +103,8 @@ def load_dataset(
         ) from error
     except (TypeError, ValueError) as error:
         raise ReaderOptionError(f"Invalid option for {reader.__name__}: {error}") from error
+    if fmt == "xlsx" and not isinstance(frame, pl.DataFrame):
+        raise ReaderOptionError("Excel selection must return a single DataFrame.")
     return frame
 
 
@@ -123,9 +127,7 @@ def describe_source(
     sheet_name, sheet_names = None, None
     if fmt == "xlsx":
         sheet_names = _sheet_names(path)
-        chosen = any(reader_options.get(key) is not None for key in ("sheet_name", "sheet_id"))
-        if reader_options.get("table_name") is None and (chosen or len(sheet_names) == 1):
-            sheet_name = _select_sheet(path, sheet_names, reader_options)
+        sheet_name = _select_sheet(path, reader_options, names=sheet_names, allow_undecided=True)
     return {
         "path": str(path),
         "file_name": path.name,
@@ -208,11 +210,26 @@ def _sheet_names(path: Path) -> list[str]:
         raise DatasetReadError(f"Could not open {path} as xlsx: {error}") from error
 
 
-def _select_sheet(path: Path, names: list[str], options: dict[str, Any]) -> str:
-    listing = ", ".join(repr(name) for name in names)
+def _select_sheet(
+    path: Path,
+    options: dict[str, Any],
+    *,
+    names: list[str] | None = None,
+    allow_undecided: bool = False,
+) -> str | None:
+    """Return the selected sheet, or None for a named table or an undecided source."""
     name, number = options.get("sheet_name"), options.get("sheet_id")
-    if name is not None and number is not None:
-        raise ReaderOptionError("Pass either sheet_name or sheet_id, not both.")
+    table = options.get("table_name")
+    if sum(value is not None for value in (name, number, table)) > 1:
+        raise ReaderOptionError("Pass only one of sheet_name, sheet_id or table_name.")
+    if table is not None:
+        if not isinstance(table, str) or not table.strip():
+            raise ReaderOptionError("table_name must be a non-blank string.")
+        return None
+
+    if names is None:
+        names = _sheet_names(path)
+    listing = ", ".join(repr(name) for name in names)
     if name is not None:
         if not isinstance(name, str) or name not in names:
             raise ReaderOptionError(f"Sheet {name!r} not found. Available sheets: {listing}")
@@ -225,6 +242,8 @@ def _select_sheet(path: Path, names: list[str], options: dict[str, Any]) -> str:
             )
         return names[number - 1]
     if len(names) != 1:
+        if allow_undecided:
+            return None
         raise ReaderOptionError(
             f"{path.name} has {len(names)} sheets; choose one with sheet_name or sheet_id. "
             f"Available sheets: {listing}"
