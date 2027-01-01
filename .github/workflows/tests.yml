@@ -2,15 +2,24 @@ name: Tests
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        polars-spec: ["polars==1.24.0", "polars"]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        polars-spec: [polars]
+        include:
+          - os: ubuntu-latest
+            polars-spec: polars==1.24.0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
