@@ -13,6 +13,7 @@ from .._common import (
     json_safe,
     percentage,
     require_frame,
+    value_frequencies,
     with_safe_names,
 )
 
@@ -53,7 +54,7 @@ def profile_statistics(
     lazy, columns = with_safe_names(frame)
     listed = [column for column in columns if column.category in ("text", "boolean")]
     metrics = [pl.len().alias("rows"), *(_metrics(column, quantiles) for column in columns)]
-    top_queries = [_top_values(lazy, column, top_n) for column in listed]
+    top_queries = [value_frequencies(lazy, column).head(top_n) for column in listed]
     if isinstance(frame, pl.DataFrame):
         # Polars 2 runs lazy queries on its streaming engine, which takes seconds for
         # hundreds of numeric columns. DataFrame.select uses the in-memory engine.
@@ -166,20 +167,6 @@ def _metrics(column: Column, quantiles: tuple[float, ...]) -> pl.Expr:
                 metrics[key] = pl.when(fits).then(bound)
                 metrics[f"far_{key}"] = pl.when(~fits).then(bound.cast(pl.String))
     return pl.struct(**metrics).alias(column.key)
-
-
-def _top_values(lazy: pl.LazyFrame, column: Column, top_n: int) -> pl.LazyFrame:
-    source = pl.col(column.key)
-    if column.category == "text":
-        source = source.cast(pl.String)  # sort categoricals by text, not by code
-    return (
-        lazy.select(source.alias("value"))
-        .drop_nulls()
-        .group_by("value")
-        .agg(pl.len().alias("count"))
-        .sort(["count", "value"], descending=[True, False])
-        .head(top_n)
-    )
 
 
 def _unique_count(lazy: pl.LazyFrame, column: Column) -> int | None:

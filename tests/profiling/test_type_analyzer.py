@@ -20,7 +20,6 @@ def analyze_column(values, dtype=pl.String):
         (["yes", "NO"], "boolean"),
         (["2026-01-01", "2026-01-02T10:00:00Z"], "date"),
         (["Mug", "Plate"], "text"),
-        (["3", "five"], "mixed"),
         (["", " "], "blank"),
         ([None, None], "null"),
         (["1", "0", "1"], "integer"),  # flags or counts: the values cannot tell
@@ -40,7 +39,8 @@ def test_mixed_columns_report_the_values_that_stand_out():
 
 
 def test_evenly_mixed_column_does_not_claim_a_majority():
-    _, found = analyze_column(["3", "five"])
+    apparent, found = analyze_column(["3", "five"])
+    assert apparent == "mixed"
     assert found["mixed_numeric_and_text"]["message"] == (
         "Half of the non-blank values look like numbers."
     )

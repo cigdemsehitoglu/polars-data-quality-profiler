@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import date, time, timedelta
 from typing import Any, NamedTuple
 
 import polars as pl
@@ -22,7 +22,7 @@ def json_safe(value: Any) -> Any:
         return value
     if isinstance(value, float):
         return value if math.isfinite(value) else None
-    if isinstance(value, (datetime, date, time)):
+    if isinstance(value, (date, time)):
         return value.isoformat()
     if isinstance(value, timedelta):
         return value.total_seconds()
@@ -78,6 +78,19 @@ class Column(NamedTuple):
     name: str  # the name in the caller's frame
     dtype: pl.DataType
     category: str
+
+
+def value_frequencies(lazy: pl.LazyFrame, column: Column) -> pl.LazyFrame:
+    """Count non-null values, breaking frequency ties by ascending value."""
+    source = pl.col(column.key)
+    if column.category == "text":
+        source = source.cast(pl.String)  # sort categoricals by text, not by code
+    return (
+        lazy.select(source.alias("value"))
+        .drop_nulls()
+        .group_by("value").len(name="count")
+        .sort(["count", "value"], descending=[True, False])
+    )
 
 
 def with_safe_names(frame: Frame) -> tuple[pl.LazyFrame, list[Column]]:
