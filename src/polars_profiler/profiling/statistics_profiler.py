@@ -52,12 +52,15 @@ def profile_statistics(
 
     lazy, columns = with_safe_names(frame)
     listed = [column for column in columns if column.category in ("text", "boolean")]
-    totals, *top_values = pl.collect_all(
-        [
-            lazy.select(pl.len().alias("rows"), *(_metrics(c, quantiles) for c in columns)),
-            *(_top_values(lazy, column, top_n) for column in listed),
-        ]
-    )
+    metrics = [pl.len().alias("rows"), *(_metrics(column, quantiles) for column in columns)]
+    top_queries = [_top_values(lazy, column, top_n) for column in listed]
+    if isinstance(frame, pl.DataFrame):
+        # Polars 2 runs lazy queries on its streaming engine, which takes seconds for
+        # hundreds of numeric columns. DataFrame.select uses the in-memory engine.
+        totals = lazy.collect().select(metrics)
+        top_values = pl.collect_all(top_queries)
+    else:
+        totals, *top_values = pl.collect_all([lazy.select(metrics), *top_queries])
     totals = totals.row(0, named=True)
     top_values = {column.key: top for column, top in zip(listed, top_values)}
     row_count = totals["rows"]
