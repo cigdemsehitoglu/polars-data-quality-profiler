@@ -6,7 +6,8 @@ ambiguous sheet choices and unreadable files raise instead of falling back.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,26 @@ _DEFAULTS = {
     "csv": {"glob": False},
     "parquet": {"glob": False},
     "xlsx": {"infer_schema_length": None, "drop_empty_rows": False, "drop_empty_cols": False},
+}
+
+_REDACTED = "<redacted>"
+# Ignoring case covers camelCase; "[\W_]?" covers the separators of the other styles.
+_SECRET_WORD = (
+    r"(?:secret|token|passw|passphrase|pwd|key|auth|credential|signature|cookie|bearer|decrypt"
+    r"|conn(?:ection)?[\W_]?str|shared[\W_]?access|(?<![a-z])sas|sas[\W_]?ur[il]"
+    r"|(?<![a-z])sig(?![a-z]))"
+)
+_SECRET_NAME = re.compile(_SECRET_WORD, re.IGNORECASE)
+# The rest of a text after "AccountKey=", "Authorization: " or "Bearer ".
+_TEXT_SECRET = re.compile(
+    rf"({_SECRET_WORD}[\w.-]*[\\\"']*\s*[=:]\s*|\bbearer\s+).+", re.IGNORECASE | re.DOTALL
+)
+# User info, query string and fragment: where a URL can hold a password or a token.
+_URL_SECRET = re.compile(r"(?<=://)[^/?#\s]+(?=@)|(?<=[?#]).+", re.DOTALL)
+# These reader options hold column names, and a column called "customer_key" is not a
+# secret. The same names inside another option, such as storage_options, are not exempt.
+_COLUMN_OPTIONS = {
+    "columns", "new_columns", "schema", "schema_overrides", "dtypes", "hive_schema", "null_values"
 }
 
 
@@ -115,8 +136,8 @@ def describe_source(
     ``load_dataset`` returns a bare frame, which has no place for the sheet name.
     Call this with the same options to record it. For a workbook with several
     sheets and no choice made, ``sheet_name`` is None and ``sheet_names`` lists
-    the available sheets. ``reader_options`` repeats what the caller passed; it is
-    not checked against the reader.
+    the available sheets. ``reader_options`` repeats what the caller passed, with
+    credentials replaced by ``"<redacted>"``; it is not checked against the reader.
     """
     path = _existing_file(path)
     fmt = _resolve_format(path, file_format)
@@ -133,8 +154,29 @@ def describe_source(
         "file_size_bytes": path.stat().st_size,
         "sheet_name": sheet_name,
         "sheet_names": sheet_names,
-        "reader_options": json_safe(reader_options),
+        "reader_options": {
+            name: json_safe(value) if name in _COLUMN_OPTIONS else _without_secrets(value, name)
+            for name, value in reader_options.items()
+        },
     }
+
+
+def _without_secrets(value: Any, name: str = "") -> Any:
+    """Return a JSON-safe copy of the option value called ``name``, without credentials."""
+    if _SECRET_NAME.search(name):
+        return _REDACTED
+    if isinstance(value, Mapping):
+        return {str(key): _without_secrets(item, str(key)) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        if len(value) == 2 and isinstance(value[0], (str, bytes)):  # such as an HTTP header
+            return [_without_secrets(value[0]), _without_secrets(value[1], str(value[0]))]
+        return [_without_secrets(item) for item in value]
+    value = json_safe(value)
+    if not isinstance(value, str):
+        return value
+    if "://" in value:
+        value = _URL_SECRET.sub(_REDACTED, value)
+    return _TEXT_SECRET.sub(rf"\1{_REDACTED}", value)
 
 
 def _existing_file(path: str | Path) -> Path:

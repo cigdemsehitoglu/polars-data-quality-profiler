@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 import polars as pl
 import pytest
 from conftest import ADULT_TEST, ADULT_TRAIN, BANK, RETAIL, SYNTHETIC, assert_json_safe, needs
@@ -7,7 +9,10 @@ from polars_profiler import (
     ReaderOptionError,
     UnsupportedFormatError,
     describe_source,
+    export_html_report,
+    export_json_report,
     load_dataset,
+    run_quality_checks,
 )
 
 ADULT = {"file_format": "csv", "has_header": False}
@@ -156,6 +161,28 @@ def test_unknown_reader_options(csv):
 
 # describe_source
 
+# storage_options that hold a secret in an unusual place, and their redacted form.
+HIDDEN_SECRETS = [
+    ({"ConnectionString": "AccountKey=FAKE_SECRET"}, {"ConnectionString": "<redacted>"}),
+    (
+        {"config": "AccountName=shop;AccountKey=FAKE_SECRET"},
+        {"config": "AccountName=shop;AccountKey=<redacted>"},
+    ),
+    (
+        {"endpoint_url": "https://host/path#access_token=FAKE_SECRET"},
+        {"endpoint_url": "https://host/path#<redacted>"},
+    ),
+    ({"schema": {"password": "FAKE_SECRET"}}, {"schema": {"password": "<redacted>"}}),
+    (
+        {"headers": [("Authorization", "Bearer FAKE_SECRET"), ("Accept", "text/csv")]},
+        {"headers": [["Authorization", "<redacted>"], ["Accept", "text/csv"]]},
+    ),
+    (
+        {"headers": ["Cookie: a=1; session=FAKE_SECRET"]},
+        {"headers": ["Cookie: <redacted>"]},
+    ),
+]
+
 
 def test_describe_source_records_the_sheet(write_xlsx):
     path = write_xlsx(TWO_SHEETS)
@@ -175,6 +202,68 @@ def test_describe_source_is_json_safe(csv):
         "schema_overrides": {"order_id": "String"},
         "separator": ",",
     }
+
+
+def test_describe_source_redacts_credentials(csv):
+    options = {
+        "credential_provider": lambda: ({"token": "FAKE_SECRET"}, None),
+        "storage_options": {
+            "aws_secret_access_key": "FAKE_SECRET",
+            "AWS_SESSION_TOKEN": "FAKE_SECRET",
+            "sas_url": "FAKE_SECRET",
+            "aws_region": "us-east-1",
+            "endpoint_url": "https://user:FAKE_SECRET@host/data?sig=FAKE_SECRET",
+            "client_options": [{"Authorization": "FAKE_SECRET", "timeout": 5}],
+        },
+        "schema_overrides": {"customer_key": pl.String},  # a column, not a credential
+    }
+    original = deepcopy(options)
+    result = describe_source(csv(ORDERS), **options)
+    assert_json_safe(result)
+    assert result["reader_options"] == {
+        "credential_provider": "<redacted>",
+        "storage_options": {
+            "aws_secret_access_key": "<redacted>",
+            "AWS_SESSION_TOKEN": "<redacted>",
+            "sas_url": "<redacted>",
+            "aws_region": "us-east-1",
+            "endpoint_url": "https://<redacted>@host/data?<redacted>",
+            "client_options": [{"Authorization": "<redacted>", "timeout": 5}],
+        },
+        "schema_overrides": {"customer_key": "String"},
+    }
+    assert options == original
+
+
+@pytest.mark.parametrize("storage, redacted", HIDDEN_SECRETS)
+def test_describe_source_redacts_hidden_secrets(csv, storage, redacted):
+    result = describe_source(csv(ORDERS), storage_options=storage)
+    assert result["reader_options"] == {"storage_options": redacted}
+
+
+def test_describe_source_keeps_column_names(csv):
+    options = {
+        "columns": ["customer_key", "product"],
+        "schema_overrides": {"customer_key": pl.String},
+    }
+    assert describe_source(csv(ORDERS), **options)["reader_options"] == {
+        "columns": ["customer_key", "product"],
+        "schema_overrides": {"customer_key": "String"},
+    }
+
+
+@pytest.mark.parametrize(
+    "secret", [{"aws_secret_access_key": "FAKE_SECRET"}, *(case[0] for case in HIDDEN_SECRETS)]
+)
+def test_exported_reports_do_not_contain_credentials(csv, tmp_path, secret):
+    path = csv(ORDERS)
+    storage = {**secret, "aws_region": "us-east-1"}
+    profile = {"source": describe_source(path, storage_options=storage)}
+    result = run_quality_checks(load_dataset(path), profile=profile)
+    for export in (export_json_report, export_html_report):
+        report = export(result, tmp_path / "report").read_text(encoding="utf-8")
+        assert "us-east-1" in report  # the source metadata is in the report
+        assert "FAKE_SECRET" not in report
 
 
 # Project datasets

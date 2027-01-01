@@ -1,7 +1,10 @@
+import json
+
 import pytest
 from conftest import assert_json_safe
 
 from polars_profiler import ReaderOptionError, UnsupportedFormatError, benchmark_dataset
+from polars_profiler.profiling import benchmark
 
 
 @pytest.fixture
@@ -29,6 +32,23 @@ def test_every_repetition_is_measured(orders, lazy):
     for summary in [*result["timings"].values(), *result["memory"].values()]:
         assert len(summary["values"]) == 2
         assert 0 < summary["min"] <= summary["median"] <= summary["max"]
+
+
+def test_credentials_reach_the_reader_but_not_the_result(orders, monkeypatch):
+    storage = {"aws_secret_access_key": "FAKE_SECRET", "aws_region": "us-east-1"}
+    received = []
+    run = benchmark._run
+
+    def record(path, options):
+        received.append(options["storage_options"])
+        return run(path, options)
+
+    monkeypatch.setattr(benchmark, "_run", record)
+    result = benchmark_dataset(orders, repetitions=1, lazy=True, storage_options=storage)
+    assert received == [storage, storage]  # warm-up and one measured run
+    assert storage["aws_secret_access_key"] == "FAKE_SECRET"
+    assert "FAKE_SECRET" not in json.dumps(result)
+    assert result["source"]["reader_options"]["storage_options"]["aws_region"] == "us-east-1"
 
 
 def test_repetitions_must_be_positive(orders):
