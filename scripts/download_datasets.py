@@ -78,21 +78,47 @@ def extract_archive_member(
     ):
         raise ValueError(f"Unsafe archive member path in manifest: {expected_path!r}")
 
+    def copy_member(current: zipfile.ZipFile, member: str) -> None:
+        with current.open(member) as source, destination.open("wb") as output:
+            shutil.copyfileobj(source, output, length=1024 * 1024)
+
     def copy_from(current: zipfile.ZipFile, remaining: tuple[str, ...]) -> None:
+        # Prefer an exact path in the current archive. This supports ordinary
+        # directory entries such as "data/adult.data" without treating "data"
+        # as a nested ZIP file.
+        if len(remaining) > 1:
+            exact_path = "/".join(remaining)
+            exact_matches = [
+                name
+                for name in current.namelist()
+                if name == exact_path and not name.endswith("/")
+            ]
+            if len(exact_matches) > 1:
+                raise FileNotFoundError(
+                    f"Expected exactly one archive member named {exact_path!r}; "
+                    f"found {exact_matches}"
+                )
+            if exact_matches:
+                copy_member(current, exact_matches[0])
+                return
+
         member = find_archive_member(current, remaining[0])
         if len(remaining) == 1:
-            with current.open(member) as source, destination.open("wb") as output:
-                shutil.copyfileobj(source, output, length=1024 * 1024)
+            copy_member(current, member)
             return
 
         nested_bytes = current.read(member)
         try:
-            with zipfile.ZipFile(BytesIO(nested_bytes)) as nested_archive:
-                copy_from(nested_archive, remaining[1:])
+            nested_archive = zipfile.ZipFile(BytesIO(nested_bytes))
         except zipfile.BadZipFile as error:
             raise zipfile.BadZipFile(
                 f"Manifest expects {remaining[0]!r} to contain a nested ZIP archive"
             ) from error
+
+        # Keep recursive extraction outside the handler. A CRC error in an
+        # inner data file must identify that file, not mislabel the ZIP archive.
+        with nested_archive:
+            copy_from(nested_archive, remaining[1:])
 
     copy_from(archive, parts)
 
