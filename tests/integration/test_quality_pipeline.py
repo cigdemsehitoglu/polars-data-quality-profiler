@@ -57,7 +57,7 @@ def test_load_profile_quality_and_reporting_pipeline(tmp_path):
     assert result["status"] == "fail"
     assert serialized["profile"] == profile
     assert customer_id_finding["count"] == 2
-    assert "missing_values" in html_report
+    assert "configured missing value(s)" in html_report
     assert "top_values" in html_report
 
 
