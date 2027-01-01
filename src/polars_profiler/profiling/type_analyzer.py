@@ -250,7 +250,7 @@ def _analyze_text(
             "Some dates are ISO 8601 (YYYY-MM-DD); the examples use another format.",
             pattern == "other_date",
         )
-    if numeric == filled:
+    if numeric:
         observe(
             "leading_zeros",
             "Numeric-looking values have leading zeros, which a numeric cast would lose.",

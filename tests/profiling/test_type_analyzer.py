@@ -63,6 +63,15 @@ def test_postcodes_with_leading_zeros_and_whitespace():
     assert found["surrounding_whitespace"]["examples"] == [" 80331 "]
 
 
+def test_postcodes_keep_leading_zero_evidence_with_placeholders():
+    apparent, found = analyze_column(["007", "008", "?"])
+    assert apparent == "mixed"
+    assert found["mixed_numeric_and_text"]["examples"] == ["?"]
+    assert found["placeholder_tokens"]["examples"] == ["?"]
+    assert found["leading_zeros"]["examples"] == ["007", "008"]
+    assert "leading_zeros" not in analyze_column(["123", "00abc"])[1]
+
+
 def test_missing_markers_are_reported_but_not_judged():
     _, found = analyze_column([" ?", "Private", "Unknown", "unknown street", None])
     marker = found["placeholder_tokens"]
