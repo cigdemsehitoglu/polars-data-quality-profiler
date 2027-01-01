@@ -57,12 +57,20 @@ def check_date_values(
 
     Null, empty, and whitespace-only values are ignored here and should be
     handled by the missing-value check. Original values are not overwritten.
+    Unknown range-bound columns raise ValueError rather than being silently
+    ignored.
     """
     df = as_dataframe(frame)
     severity = validate_severity(severity)
     require_columns(df, list(date_columns))
     min_dates = dict(min_dates or {})
     max_dates = dict(max_dates or {})
+    for option_name, bounds in (("min_dates", min_dates), ("max_dates", max_dates)):
+        unknown_columns = [column for column in bounds if column not in df.columns]
+        if unknown_columns:
+            raise ValueError(
+                f"{option_name} contains unknown column(s): {unknown_columns!r}"
+            )
     results: list[dict[str, Any]] = []
 
     for column, format_spec in date_columns.items():
