@@ -6,7 +6,8 @@ ambiguous sheet choices and unreadable files raise instead of falling back.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,17 @@ _DEFAULTS = {
     "parquet": {"glob": False},
     "xlsx": {"infer_schema_length": None, "drop_empty_rows": False, "drop_empty_cols": False},
 }
+
+_REDACTED = "<redacted>"
+_SECRET_NAME = re.compile(
+    r"secret|token|passw|pwd|key|auth|credential|signature|cookie|bearer|decrypt"
+    r"|connection_string|^sas",
+    re.IGNORECASE,
+)
+# User info and query string: where a URL can hold a password or a signature.
+_URL_SECRET = re.compile(r"(?<=://)[^/?#\s]+(?=@)|(?<=\?)[^#\s]+")
+# These map column names, and a column called "customer_key" is not a secret.
+_COLUMN_OPTIONS = {"schema", "schema_overrides", "dtypes", "hive_schema", "null_values"}
 
 
 class LoaderError(ValueError):
@@ -115,8 +127,8 @@ def describe_source(
     ``load_dataset`` returns a bare frame, which has no place for the sheet name.
     Call this with the same options to record it. For a workbook with several
     sheets and no choice made, ``sheet_name`` is None and ``sheet_names`` lists
-    the available sheets. ``reader_options`` repeats what the caller passed; it is
-    not checked against the reader.
+    the available sheets. ``reader_options`` repeats what the caller passed, with
+    credentials replaced by ``"<redacted>"``; it is not checked against the reader.
     """
     path = _existing_file(path)
     fmt = _resolve_format(path, file_format)
@@ -133,8 +145,24 @@ def describe_source(
         "file_size_bytes": path.stat().st_size,
         "sheet_name": sheet_name,
         "sheet_names": sheet_names,
-        "reader_options": json_safe(reader_options),
+        "reader_options": _without_secrets(reader_options),
     }
+
+
+def _without_secrets(value: Any, name: str = "") -> Any:
+    """Return a JSON-safe copy of an option, or of all options, without credentials."""
+    if _SECRET_NAME.search(name):
+        return _REDACTED
+    if name in _COLUMN_OPTIONS:
+        return json_safe(value)
+    if isinstance(value, Mapping):
+        return {str(key): _without_secrets(item, str(key)) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_secrets(item) for item in value]
+    value = json_safe(value)
+    if isinstance(value, str) and "://" in value:
+        return _URL_SECRET.sub(_REDACTED, value)
+    return value
 
 
 def _existing_file(path: str | Path) -> Path:

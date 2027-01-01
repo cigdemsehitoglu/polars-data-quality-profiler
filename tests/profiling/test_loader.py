@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 import polars as pl
 import pytest
 from conftest import ADULT_TEST, ADULT_TRAIN, BANK, RETAIL, SYNTHETIC, assert_json_safe, needs
@@ -7,7 +9,10 @@ from polars_profiler import (
     ReaderOptionError,
     UnsupportedFormatError,
     describe_source,
+    export_html_report,
+    export_json_report,
     load_dataset,
+    run_quality_checks,
 )
 
 ADULT = {"file_format": "csv", "has_header": False}
@@ -175,6 +180,48 @@ def test_describe_source_is_json_safe(csv):
         "schema_overrides": {"order_id": "String"},
         "separator": ",",
     }
+
+
+def test_describe_source_redacts_credentials(csv):
+    options = {
+        "credential_provider": lambda: ({"token": "FAKE_SECRET"}, None),
+        "storage_options": {
+            "aws_secret_access_key": "FAKE_SECRET",
+            "AWS_SESSION_TOKEN": "FAKE_SECRET",
+            "sas_url": "FAKE_SECRET",
+            "aws_region": "us-east-1",
+            "endpoint_url": "https://user:FAKE_SECRET@host/data?sig=FAKE_SECRET",
+            "client_options": [{"Authorization": "FAKE_SECRET", "timeout": 5}],
+        },
+        "schema_overrides": {"customer_key": pl.String},  # a column, not a credential
+    }
+    original = deepcopy(options)
+    result = describe_source(csv(ORDERS), **options)
+    assert_json_safe(result)
+    assert result["reader_options"] == {
+        "credential_provider": "<redacted>",
+        "storage_options": {
+            "aws_secret_access_key": "<redacted>",
+            "AWS_SESSION_TOKEN": "<redacted>",
+            "sas_url": "<redacted>",
+            "aws_region": "us-east-1",
+            "endpoint_url": "https://<redacted>@host/data?<redacted>",
+            "client_options": [{"Authorization": "<redacted>", "timeout": 5}],
+        },
+        "schema_overrides": {"customer_key": "String"},
+    }
+    assert options == original
+
+
+def test_exported_reports_do_not_contain_credentials(csv, tmp_path):
+    path = csv(ORDERS)
+    storage = {"aws_secret_access_key": "FAKE_SECRET", "aws_region": "us-east-1"}
+    profile = {"source": describe_source(path, storage_options=storage)}
+    result = run_quality_checks(load_dataset(path), profile=profile)
+    for export in (export_json_report, export_html_report):
+        report = export(result, tmp_path / "report").read_text(encoding="utf-8")
+        assert "us-east-1" in report  # the source metadata is in the report
+        assert "FAKE_SECRET" not in report
 
 
 # Project datasets
