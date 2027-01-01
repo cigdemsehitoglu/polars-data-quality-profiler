@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import polars as pl
 import pytest
 from conftest import ADULT_TEST, ADULT_TRAIN, BANK, RETAIL, SYNTHETIC, assert_json_safe, needs
@@ -105,12 +107,42 @@ def test_sheet_selection(write_xlsx):
 
 @pytest.mark.parametrize(
     "options",
-    # Polars would return a dictionary of frames for the last two.
-    [{}, {"sheet_name": "2027"}, {"sheet_name": ["2025", "2026"]}, {"sheet_id": 0}],
+    [
+        {},
+        {"sheet_name": "2027"},
+        {"sheet_name": ["2025", "2026"]},
+        {"sheet_id": 0},
+        {"sheet_id": [1, 2]},
+    ],
 )
 def test_unclear_sheet_choice_raises(write_xlsx, options):
     with pytest.raises(ReaderOptionError, match="'2025', '2026'"):
         load_dataset(write_xlsx(TWO_SHEETS), **options)
+
+
+@pytest.mark.parametrize("read", [load_dataset, describe_source])
+@pytest.mark.parametrize(
+    "options, message",
+    [
+        ({"table_name": ""}, "non-blank string"),
+        ({"table_name": "   "}, "non-blank string"),
+        ({"table_name": 42}, "non-blank string"),
+        ({"table_name": "", "sheet_id": 0}, "only one"),
+        ({"table_name": "Sales", "sheet_id": 1}, "only one"),
+        ({"table_name": "Sales", "sheet_name": "2025"}, "only one"),
+        ({"sheet_name": "2025", "sheet_id": 1}, "only one"),
+    ],
+)
+def test_invalid_workbook_selectors_raise(write_xlsx, read, options, message):
+    with pytest.raises(ReaderOptionError, match=message):
+        read(write_xlsx(TWO_SHEETS), **options)
+
+
+def test_excel_reader_must_return_a_single_frame(write_xlsx):
+    path = write_xlsx(TWO_SHEETS)
+    with patch.object(pl, "read_excel", autospec=True, return_value={"2025": pl.DataFrame()}):
+        with pytest.raises(ReaderOptionError, match="DataFrame"):
+            load_dataset(path, sheet_name="2025")
 
 
 def test_late_text_in_an_excel_column_is_not_lost(write_xlsx):
