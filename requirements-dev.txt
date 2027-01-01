@@ -1,4 +1,4 @@
-polars>=1.24
+polars[timezone]>=1.24
 -e .
 pytest>=8.0
 psutil>=5.9
