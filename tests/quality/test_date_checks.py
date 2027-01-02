@@ -27,19 +27,20 @@ def test_date_range_is_inclusive_and_configurable():
 
 
 def test_naive_bounds_are_interpreted_in_timezone_aware_column_timezone():
-    frame = pl.DataFrame(
-        {"created_at": [datetime(2026, 1, 1, tzinfo=timezone.utc)]}
-    )
+    event_times = pl.Series(
+        "created_at",
+        [datetime(2026, 1, 1, 3, tzinfo=timezone.utc)],
+    ).dt.convert_time_zone("America/New_York")
+    frame = pl.DataFrame({"created_at": event_times})
 
     result = check_date_values(
         frame,
         date_columns={"created_at": "%Y-%m-%d"},
-        min_dates={"created_at": "2025-01-01"},
+        min_dates={"created_at": "2026-01-01"},
     )[0]
 
-    assert result["status"] == "pass"
-    assert result["details"]["minimum"] == "2025-01-01T00:00:00+00:00"
-    assert result["details"]["out_of_range_count"] == 0
+    assert result["details"]["minimum"] == "2026-01-01T00:00:00-05:00"
+    assert result["details"]["out_of_range_count"] == 1
 
 
 def test_timezone_aware_bound_rejects_naive_column_values():
